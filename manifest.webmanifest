@@ -1,0 +1,14 @@
+{
+  "name": "Green Travel · جرين ترافيل",
+  "short_name": "Green Travel",
+  "description": "My trips, e-tickets, requests and messages with Green Travel.",
+  "start_url": "app.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0b3d1f",
+  "icons": [
+    { "src": "assets/img/logo-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/img/favicon.png", "sizes": "192x192", "type": "image/png", "purpose": "any" }
+  ]
+}
