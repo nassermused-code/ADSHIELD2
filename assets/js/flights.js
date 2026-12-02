@@ -106,7 +106,7 @@
     scored.sort((x, y) => y[0] - x[0]);
     const list = scored.slice(0, 40).map((x) => x[1]);
     const countryHit = list.length && scored[0][0] < 400 && scored[0][0] >= 230;
-    return { title: countryHit ? T(`مطارات ${list[0].car}`, `Airports in ${list[0].cen}`) : "", list };
+    return { title: countryHit ? T(`مطارات ${list[0].car}`, `Airports in ${list[0].cen}`, `Aeropuertos en ${list[0].cen}`, `Aéroports : ${list[0].cen}`) : "", list };
   }
 
   /* ---------- Autocomplete widget ---------- */
@@ -365,7 +365,7 @@
   /* ---------- Formatting ---------- */
   const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   const hm = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const durAr = (m) => T(`${Math.floor(m / 60)}س ${String(m % 60).padStart(2, "0")}د`, `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`);
+  const durAr = (m) => T(`${Math.floor(m / 60)}س ${String(m % 60).padStart(2, "0")}د`, `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`, `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`, `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`);
   const dateAr = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) => new Date(iso + "T12:00:00").toLocaleDateString(I18N.locale, opts);
   const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
   const todayIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
@@ -551,7 +551,7 @@
     $("#sBest").textContent = usd.format(byBest.per);
     list.sort(sorters[state.sort]);
     const n = state.pax.adults + state.pax.children + state.pax.infants;
-    $("#resCount").textContent = list.length ? T(`${list.length} خيار من ${all.length} · الأسعار بالدولار الأمريكي`, `${list.length} of ${all.length} options · prices in US dollars`) : "";
+    $("#resCount").textContent = list.length ? T(`${list.length} خيار من ${all.length} · الأسعار بالدولار الأمريكي`, `${list.length} of ${all.length} options · prices in US dollars`, `${list.length} de ${all.length} opciones · precios en dólares estadounidenses`, `${list.length} sur ${all.length} options · prix en dollars américains`) : "";
     const b2b = window.GTB2B && window.GTB2B.active;
     $("#resList").innerHTML = list.length
       ? list.map((r, i) => `<article class="fl" style="--d:${Math.min(i, 8) * 60}ms">
@@ -795,8 +795,8 @@
       for (const k of Object.keys(d).filter((x) => /^first\d+$/.test(x))) {
         const i = k.slice(5), no = String(d["ppno" + i] || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase(), exp = d["ppexp" + i] || "";
         const bad = (id, msg) => { const el = $("#" + id); if (el) { el.closest(".field").classList.add("is-invalid"); el.focus(); } toast(msg); };
-        if (!/^[A-Z0-9]{5,20}$/.test(no)) return bad("bkPpNo" + i, T(`رقم جواز المسافر ${i} غير صحيح.`, `Traveler ${i}: the passport number looks wrong.`));
-        if (!exp || exp < end) return bad("bkPpExp" + i, T(`جواز المسافر ${i} ينتهي قبل نهاية الرحلة، ويجب تجديده قبل الحجز.`, `Traveler ${i}: the passport expires before the trip ends. It must be renewed first.`));
+        if (!/^[A-Z0-9]{5,20}$/.test(no)) return bad("bkPpNo" + i, T(`رقم جواز المسافر ${i} غير صحيح.`, `Traveler ${i}: the passport number looks wrong.`, `Pasajero ${i}: el número de pasaporte parece incorrecto.`, `Voyageur ${i} : le numéro de passeport semble incorrect.`));
+        if (!exp || exp < end) return bad("bkPpExp" + i, T(`جواز المسافر ${i} ينتهي قبل نهاية الرحلة، ويجب تجديده قبل الحجز.`, `Traveler ${i}: the passport expires before the trip ends. It must be renewed first.`, `Pasajero ${i}: el pasaporte vence antes de que termine el viaje. Debe renovarse primero.`, `Voyageur ${i} : le passeport expire avant la fin du voyage. Il doit d'abord être renouvelé.`));
         passports.push({ name: `${d[k]} ${d["last" + i]}`.trim().toUpperCase(), number: no, expiry: exp, country: String(d["ppcc" + i] || "").trim() });
       }
     }
@@ -833,8 +833,8 @@
       btn0.disabled = false;
     }
     const rows = flightRows(r);
-    const msg = T(`طلب حجز جديد عبر الموقع — رقم ${ref}\n`, `New booking request from the website — ref ${ref}\n`) + rows.map(([k, v]) => `• ${k}: ${v}`).join("\n") +
-      T(`\n\nالمسافرون:\n${people.join("\n")}\n\nالجوال: ${d.phone}\nالبريد: ${d.email}${d.notes ? `\nملاحظات: ${d.notes}` : ""}`, `\n\nTravelers:\n${people.join("\n")}\n\nMobile: ${d.phone}\nEmail: ${d.email}${d.notes ? `\nNotes: ${d.notes}` : ""}`);
+    const msg = T(`طلب حجز جديد عبر الموقع — رقم ${ref}\n`, `New booking request from the website — ref ${ref}\n`, `Nueva solicitud de reserva desde el sitio web — ref. ${ref}\n`, `Nouvelle demande de réservation depuis le site — réf. ${ref}\n`) + rows.map(([k, v]) => `• ${k}: ${v}`).join("\n") +
+      T(`\n\nالمسافرون:\n${people.join("\n")}\n\nالجوال: ${d.phone}\nالبريد: ${d.email}${d.notes ? `\nملاحظات: ${d.notes}` : ""}`, `\n\nTravelers:\n${people.join("\n")}\n\nMobile: ${d.phone}\nEmail: ${d.email}${d.notes ? `\nNotes: ${d.notes}` : ""}`, `\n\nPasajeros:\n${people.join("\n")}\n\nCelular: ${d.phone}\nCorreo: ${d.email}${d.notes ? `\nNotas: ${d.notes}` : ""}`, `\n\nVoyageurs :\n${people.join("\n")}\n\nMobile : ${d.phone}\nE-mail : ${d.email}${d.notes ? `\nRemarques : ${d.notes}` : ""}`);
 
     // If a form endpoint is configured (e.g. Formspree or a Netlify form), send the request there as well
     const endpoint = typeof CONFIG !== "undefined" && CONFIG.bookingEndpoint;
@@ -854,7 +854,7 @@
       ? T("وصل طلبك إلى فريقنا. سيتواصل معك الوكيل قريباً لتأكيد السعر النهائي وطريقة الدفع ثم إصدار التذكرة.", "Our team has your request. An agent will contact you shortly to confirm the final price and payment, then issue your ticket.")
       : T("خطوة أخيرة: أرسل الطلب إلى وكيلنا على واتساب أو البريد الإلكتروني بضغطة واحدة (التفاصيل جاهزة في الرسالة)، وسيؤكد لك السعر النهائي ويصدر التذكرة.", "Last step: send the request to our agent on WhatsApp or by email with one tap (the details are already in the message). They'll confirm the final price and issue your ticket.");
     $("#bkWaList").innerHTML = typeof waButtons === "function" ? waButtons(msg) : "";
-    if (typeof putMail === "function") putMail($("#bkWaList"), "bkMail", T(`طلب حجز ${ref}`, `Booking request ${ref}`) + " — Green Travel", msg);
+    if (typeof putMail === "function") putMail($("#bkWaList"), "bkMail", T(`طلب حجز ${ref}`, `Booking request ${ref}`, `Solicitud de reserva ${ref}`, `Demande de réservation ${ref}`) + " — Green Travel", msg);
     $('[data-step="form"]', bookingModal).hidden = true;
     $('[data-step="done"]', bookingModal).hidden = false;
     $(".modal__dialog", bookingModal).scrollTop = 0;
@@ -862,10 +862,10 @@
 
   function liveDone(res, r, d) {
     const until = res.expires ? new Date(res.expires).toLocaleString(I18N.locale, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "";
-    const msg = T(`حجز مؤكد عبر الموقع — رقم الحجز (PNR) ${res.pnr || "—"} · المرجع ${res.id}\n`, `Booking confirmed on the website — PNR ${res.pnr || "—"} · ref ${res.id}\n`) + flightRows(r).map(([k, v]) => `• ${k}: ${v}`).join("\n") + `\n${T("الجوال", "Mobile")}: ${d.phone} · ${d.email}`;
+    const msg = T(`حجز مؤكد عبر الموقع — رقم الحجز (PNR) ${res.pnr || "—"} · المرجع ${res.id}\n`, `Booking confirmed on the website — PNR ${res.pnr || "—"} · ref ${res.id}\n`, `Reserva confirmada en el sitio web — PNR ${res.pnr || "—"} · ref. ${res.id}\n`, `Réservation confirmée sur le site — PNR ${res.pnr || "—"} · réf. ${res.id}\n`) + flightRows(r).map(([k, v]) => `• ${k}: ${v}`).join("\n") + `\n${T("الجوال", "Mobile")}: ${d.phone} · ${d.email}`;
     $(".bk-ref", bookingModal).innerHTML = `${T("رقم الحجز (PNR)", "Booking reference (PNR)")} <b id="bkRef" dir="ltr">${esc(res.pnr || res.id)}</b>`;
     $("#bkDoneTitle").textContent = T("تم حجز مقعدك", "Your seat is booked");
-    $("#bkDoneNote").textContent = T(`رقم حجزك لدى شركة الطيران هو ${res.pnr || ""}، والسعر محجوز لك${until ? " حتى " + until : ""}. سيتواصل معك فريقنا لإتمام الدفع، ثم نصدر التذكرة ونرسلها إلى بريدك.`, `Your airline booking reference is ${res.pnr || ""} and the fare is held for you${until ? " until " + until : ""}. Our team will contact you to complete payment, then we issue the ticket and email it to you.`);
+    $("#bkDoneNote").textContent = T(`رقم حجزك لدى شركة الطيران هو ${res.pnr || ""}، والسعر محجوز لك${until ? " حتى " + until : ""}. سيتواصل معك فريقنا لإتمام الدفع، ثم نصدر التذكرة ونرسلها إلى بريدك.`, `Your airline booking reference is ${res.pnr || ""} and the fare is held for you${until ? " until " + until : ""}. Our team will contact you to complete payment, then we issue the ticket and email it to you.`, `Tu código de reserva de la aerolínea es ${res.pnr || ""} y la tarifa está reservada para ti${until ? " hasta el " + until : ""}. Nuestro equipo te contactará para completar el pago; luego emitiremos el boleto y te lo enviaremos por correo electrónico.`, `Votre référence de réservation auprès de la compagnie est ${res.pnr || ""} et le tarif est garanti pour vous${until ? " jusqu'au " + until : ""}. Notre équipe vous contactera pour finaliser le paiement, puis nous émettrons le billet et vous l'enverrons par e-mail.`);
     $("#bkWaList").innerHTML = typeof waButtons === "function" ? waButtons(msg) : "";
     if (typeof putMail === "function") putMail($("#bkWaList"), "bkMail", `PNR ${res.pnr || res.id} — Green Travel`, msg);
     const pol = $("#bkPolicy");
@@ -884,7 +884,7 @@
     let r = null;
     try { r = await window.GTDB.flightsApi("checkout", { bookingId: res.id, email }); } catch (e) { r = null; }
     if (!r || !r.ok) { box.hidden = true; return; }   // online payment not set up yet: the team collects payment
-    $("#bkDoneNote").textContent = T(`رقم حجزك لدى شركة الطيران هو ${res.pnr || ""}. ادفع الآن بأمان لإصدار تذكرتك فوراً، وستصلك على بريدك الإلكتروني.`, `Your airline booking reference is ${res.pnr || ""}. Pay securely now to have your ticket issued instantly and emailed to you.`);
+    $("#bkDoneNote").textContent = T(`رقم حجزك لدى شركة الطيران هو ${res.pnr || ""}. ادفع الآن بأمان لإصدار تذكرتك فوراً، وستصلك على بريدك الإلكتروني.`, `Your airline booking reference is ${res.pnr || ""}. Pay securely now to have your ticket issued instantly and emailed to you.`, `Tu código de reserva de la aerolínea es ${res.pnr || ""}. Paga ahora de forma segura para que tu boleto se emita al instante y te llegue por correo electrónico.`, `Votre référence de réservation auprès de la compagnie est ${res.pnr || ""}. Payez maintenant en toute sécurité pour que votre billet soit émis immédiatement et envoyé par e-mail.`);
     box.hidden = false;
     box.innerHTML = `<h4>${T("الدفع الآمن", "Secure payment")} · <span dir="ltr">${usd.format(r.amount)}</span></h4><div id="bkPayMount" class="bk-pay__mount"><p class="muted">${T("جارٍ تحميل نموذج الدفع…", "Loading the payment form…")}</p></div>`;
     try {

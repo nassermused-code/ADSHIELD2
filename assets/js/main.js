@@ -308,7 +308,7 @@ function openModal(title, rows) {
   lastFocus = document.activeElement;
   $("#modalTitle").textContent = title;
   $("#modalSummary").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v || "—")}</dd>`).join("");
-  const msg = T(`مرحباً، أرغب في ${title}:\n`, `Hello, I'd like to make a ${title.toLowerCase()}:\n`) + rows.map(([k, v]) => `• ${k}: ${v}`).join("\n");
+  const msg = T(`مرحباً، أرغب في ${title}:\n`, `Hello, I'd like to make a ${title.toLowerCase()}:\n`, `Hola, me gustaría hacer una ${title.toLowerCase()}:\n`, `Bonjour, je souhaite faire une ${title.toLowerCase()} :\n`) + rows.map(([k, v]) => `• ${k}: ${v}`).join("\n");
   $("#modalWaList").innerHTML = waButtons(msg);
   // Reset extras that "book via agent" may have added on a previous opening
   const extra = $("#modalCallList");
@@ -454,7 +454,7 @@ function initForms() {
   const status = $(".form-status", form);
   const summary = () => {
     const d = Object.fromEntries(new FormData(form));
-    return T(`مرحباً، أنا ${d.name}\nالجوال: ${d.phone}${d.email ? `\nالبريد: ${d.email}` : ""}\nالخدمة: ${d.service}\n${d.message || ""}`, `Hello, my name is ${d.name}\nMobile: ${d.phone}${d.email ? `\nEmail: ${d.email}` : ""}\nService: ${d.service}\n${d.message || ""}`).trim();
+    return T(`مرحباً، أنا ${d.name}\nالجوال: ${d.phone}${d.email ? `\nالبريد: ${d.email}` : ""}\nالخدمة: ${d.service}\n${d.message || ""}`, `Hello, my name is ${d.name}\nMobile: ${d.phone}${d.email ? `\nEmail: ${d.email}` : ""}\nService: ${d.service}\n${d.message || ""}`, `Hola, mi nombre es ${d.name}\nCelular: ${d.phone}${d.email ? `\nCorreo: ${d.email}` : ""}\nServicio: ${d.service}\n${d.message || ""}`, `Bonjour, je m'appelle ${d.name}\nMobile : ${d.phone}${d.email ? `\nE-mail : ${d.email}` : ""}\nService : ${d.service}\n${d.message || ""}`).trim();
   };
 
   form.addEventListener("submit", async (e) => {
