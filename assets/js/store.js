@@ -18,7 +18,9 @@ window.GTDB = (() => {
   const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, storageKey: "gt-auth", autoRefreshToken: true } });
 
   const cache = { staff: [], partners: [], bookings: [], payments: [], expenses: [], tasks: [], log: [], journal: [],
-    companies: [], costCenters: [], travelers: [], policies: [], trips: [], invoices: [], companyUsers: [], paymentMethods: [] };
+    companies: [], costCenters: [], travelers: [], policies: [], trips: [], invoices: [], companyUsers: [], paymentMethods: [],
+    // Customer service center
+    cases: [], caseMessages: [], serviceRequests: [], scheduleChanges: [], shifts: [], customerProfiles: [] };
   // The company's own details (letterhead of invoices, tickets and emails); defaults until loaded
   const COMPANY_DEFAULT = { tradeName: "Green Travel", tradeNameAr: "جرين ترافيل", legalName: "World Services dba Green Travel", address: "", city: "Chicago", state: "IL", zip: "", country: "United States",
     phones: ["+1 (708) 963-2552", "+1 (708) 940-2929", "+1 (331) 213-3768", "+1 (708) 953-2244"], email: "info@greentravel.us", website: "greentravel.us", taxId: "", iata: "", sellerOfTravel: "",
@@ -32,16 +34,16 @@ window.GTDB = (() => {
   const fail = (error) => { if (error) throw new Error(error.message || String(error)); };
 
   /* ---------- Row <-> app object ---------- */
-  const mapStaff = (r) => ({ id: r.id, kind: r.kind, role: r.kind, username: r.username || "", email: r.email || "", name: r.name, title: r.title, phone: r.phone, status: r.status, perms: r.perms || [], lastLogin: r.last_login, created: (r.created_at || "").slice(0, 10) });
+  const mapStaff = (r) => ({ id: r.id, kind: r.kind, role: r.kind, availability: r.availability || "offline", username: r.username || "", email: r.email || "", name: r.name, title: r.title, phone: r.phone, status: r.status, perms: r.perms || [], lastLogin: r.last_login, created: (r.created_at || "").slice(0, 10) });
   const mapPricing = (p) => (p ? { mode: p.mode, flatAll: +p.flat_all, pctAll: +p.pct_all, flat: +p.flat, threshold: +p.threshold, pct: +p.pct, publicMarkup: +p.public_markup } : {});
   const mapPartner = (r, pr) => ({ id: r.id, email: r.email, agency: r.agency, contact: r.contact, phone: r.phone, contactEmail: r.contact_email, website: r.website, logo: r.logo, sellMarkup: +r.sell_markup, status: r.status, creditLimit: +r.credit_limit, created: (r.created_at || "").slice(0, 10), pricing: mapPricing(pr),
     legalName: r.legal_name || "", address: r.address || "", city: r.city || "", state: r.state || "", zip: r.zip || "", country: r.country || "", taxId: r.tax_id || "", iata: r.iata || "", licenseNo: r.license_no || "", officePhone: r.office_phone || "", notes: r.notes || "" });
   const mapBooking = (r, c) => ({ id: r.id, created: r.created, source: r.source, partnerId: r.partner_id, status: r.status, customer: Object.assign({ name: "", phone: "", email: "" }, r.customer || {}), route: r.route, airline: r.airline, cabin: r.cabin, depart: r.depart || "", ret: r.ret || "", pax: r.pax, travelers: r.travelers || [], pnr: r.pnr, tickets: r.tickets || [], sell: +r.sell, notes: r.notes, assignedTo: r.assigned_to || "", cost: c ? +c.cost : 0, fee: c ? +c.fee : 0, segments: r.segments || [], baggage: r.baggage || "", ticketedAt: r.ticketed_at || "", reminders: r.reminders || {}, provider: r.provider || "", providerRef: r.provider_ref || "", holdExpires: r.hold_expires || "",
-    companyId: r.company_id || "", travelerId: r.traveler_id || "", costCenterId: r.cost_center_id || "", tripId: r.trip_id || "", invoiceId: r.invoice_id || "", serviceFee: +r.service_fee || 0, passports: Array.isArray(r.passports) ? r.passports : [], invoice: r.invoice && typeof r.invoice === "object" ? r.invoice : {} });
+    companyId: r.company_id || "", travelerId: r.traveler_id || "", costCenterId: r.cost_center_id || "", tripId: r.trip_id || "", invoiceId: r.invoice_id || "", serviceFee: +r.service_fee || 0, passports: Array.isArray(r.passports) ? r.passports : [], invoice: r.invoice && typeof r.invoice === "object" ? r.invoice : {}, currency: r.currency || "USD", fxRate: +r.fx_rate || 1 });
   const bookingRow = (b) => {
     const r = {};
     const m = { status: "status", source: "source", partnerId: "partner_id", customer: "customer", route: "route", airline: "airline", cabin: "cabin", depart: "depart", ret: "ret", pax: "pax", travelers: "travelers", pnr: "pnr", tickets: "tickets", sell: "sell", notes: "notes", assignedTo: "assigned_to", segments: "segments", baggage: "baggage",
-      companyId: "company_id", travelerId: "traveler_id", costCenterId: "cost_center_id", tripId: "trip_id", serviceFee: "service_fee", passports: "passports", invoice: "invoice" };
+      companyId: "company_id", travelerId: "traveler_id", costCenterId: "cost_center_id", tripId: "trip_id", serviceFee: "service_fee", passports: "passports", invoice: "invoice", currency: "currency", fxRate: "fx_rate" };
     Object.entries(m).forEach(([k, col]) => { if (k in b) r[col] = b[k]; });
     if ("depart" in r) r.depart = r.depart || null;
     if ("ret" in r) r.ret = r.ret || null;
@@ -50,7 +52,7 @@ window.GTDB = (() => {
     ["company_id", "traveler_id", "cost_center_id"].forEach((k) => { if (k in r) r[k] = r[k] || null; });
     return r;
   };
-  const mapPayment = (r) => ({ id: r.id, date: r.date, dir: r.dir, amount: +r.amount, method: r.method, bookingId: r.booking_id, partnerId: r.partner_id, companyId: r.company_id || "", invoiceId: r.invoice_id || "", ref: r.ref, note: r.note, by: r.created_by });
+  const mapPayment = (r) => ({ id: r.id, date: r.date, dir: r.dir, amount: +r.amount, method: r.method, bookingId: r.booking_id, partnerId: r.partner_id, companyId: r.company_id || "", invoiceId: r.invoice_id || "", ref: r.ref, note: r.note, by: r.created_by, currency: r.currency || "USD", fxRate: +r.fx_rate || 1, amountFx: r.amount_fx == null ? null : +r.amount_fx });
   const mapExpense = (r) => ({ id: r.id, date: r.date, category: r.category, amount: +r.amount, note: r.note, method: r.method || "bank" });
   const mapJournal = (r) => ({ id: r.id, date: r.date, memo: r.memo, lines: (r.lines || []).map((l) => ({ account: String(l.account), debit: +l.debit || 0, credit: +l.credit || 0, note: l.note || "" })) });
   const mapTask = (r) => ({ id: r.id, title: r.title, details: r.details, assignee: r.assignee, due: r.due || "", priority: r.priority, status: r.status, bookingId: r.booking_id, created: r.created, createdBy: r.created_by, doneAt: r.done_at || "" });
@@ -256,6 +258,18 @@ window.GTDB = (() => {
     cache.companies = (co.data || []).map(camel); cache.costCenters = (cc.data || []).map(camel); cache.travelers = (tv.data || []).map(camel);
     cache.policies = (po.data || []).map((x) => Object.assign(camel(x), { id: x.company_id })); cache.trips = (tr.data || []).map(camel);
     cache.invoices = (iv.data || []).map(camel); cache.companyUsers = (cu.data || []).map((x) => Object.assign(camel(x), { id: x.user_id }));
+    // Customer service center: each table is filtered by the database for what this person may see
+    const [cs, cm, sr, sch, sh, cp] = await Promise.all([
+      q("support_cases").order("last_message_at", { ascending: false }).limit(500),
+      sb.from("case_messages").select("*").order("created_at", { ascending: false }).limit(2000),
+      q("service_requests").order("created_at", { ascending: false }),
+      q("schedule_changes").order("created_at", { ascending: false }),
+      sb.from("staff_shifts").select("*").gte("day", new Date(Date.now() - 35 * 864e5).toISOString().slice(0, 10)).order("day"),
+      q("customer_profiles").order("updated_at", { ascending: false }),
+    ]);
+    cache.cases = (cs.data || []).map(camel); cache.caseMessages = (cm.data || []).map(camel).reverse();
+    cache.serviceRequests = (sr.data || []).map(camel); cache.scheduleChanges = (sch.data || []).map(camel);
+    cache.shifts = (sh.data || []).map(camel); cache.customerProfiles = (cp.data || []).map(camel);
     const costBy = new Map((costs.data || []).map((c) => [c.booking_id, c]));
     const priceBy = new Map((pricing.data || []).map((p) => [p.partner_id, p]));
     cache.staff = (st.data || []).map(mapStaff);
@@ -352,7 +366,8 @@ window.GTDB = (() => {
       if (col === "tasks") res = await sb.from("tasks").insert({ title: obj.title, details: obj.details || "", assignee: obj.assignee || null, due: obj.due || null, priority: obj.priority || "normal", status: obj.status || "open", booking_id: obj.bookingId || "" }).select().single();
       else if (col === "expenses") res = await sb.from("expenses").insert({ date: obj.date, category: obj.category, amount: obj.amount, note: obj.note || "", method: obj.method || "bank" }).select().single();
       else if (col === "journal") res = await sb.from("journal_entries").insert({ date: obj.date, memo: obj.memo || "", lines: obj.lines }).select().single();
-      else if (col === "payments") res = await sb.from("payments").insert({ date: obj.date, dir: obj.dir, amount: obj.amount, method: obj.method, booking_id: obj.bookingId || null, partner_id: obj.partnerId || null, company_id: obj.companyId || null, invoice_id: obj.invoiceId || "", ref: obj.ref || "", note: obj.note || "" }).select().single();
+      else if (col === "payments") res = await sb.from("payments").insert({ date: obj.date, dir: obj.dir, amount: obj.amount, method: obj.method, booking_id: obj.bookingId || null, partner_id: obj.partnerId || null, company_id: obj.companyId || null,
+        ...(obj.currency && obj.currency !== "USD" ? { currency: obj.currency, fx_rate: obj.fxRate || 1, amount_fx: obj.amountFx ?? null } : {}), invoice_id: obj.invoiceId || "", ref: obj.ref || "", note: obj.note || "" }).select().single();
       else throw new Error("insert " + col);
       fail(res.error);
       const item = { tasks: mapTask, expenses: mapExpense, payments: mapPayment, journal: mapJournal }[col](res.data);
@@ -407,6 +422,18 @@ window.GTDB = (() => {
       }
       if (data && data.error) throw new Error(data.error);
       await load();
+      return data;
+    },
+    // Customer service center server function (replies on WhatsApp / SMS / email, AI drafts, schedule-change notices)
+    async support(action, payload) {
+      const { data, error } = await sb.functions.invoke("support", { body: Object.assign({ action }, payload) });
+      if (error) {
+        let msg = error.message;
+        try { const j = await error.context.json(); msg = j.error || msg; } catch (e) {}
+        throw new Error(msg);
+      }
+      if (data && data.error) throw new Error(data.error);
+      if (action !== "status" && action !== "draft") await load();
       return data;
     },
     // Live fares and bookings through the connected providers (Travelport, Amadeus, Duffel...) — see supabase/functions/flights

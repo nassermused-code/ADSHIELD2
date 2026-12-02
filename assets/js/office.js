@@ -68,6 +68,9 @@
     ["agents", T("وكلاء B2B: الأرصدة والدفعات", "B2B agents: balances and payments"), T("كشوف الحساب وتسجيل دفعات الوكلاء", "Statements and agent payments")],
     ["agents_manage", T("فتح حسابات الوكلاء", "Open agent accounts"), T("إنشاء وتعديل دخول الوكلاء (بدون التسعير)", "Create and edit agent logins (not pricing)")],
     ["export", T("تصدير CSV", "Export CSV"), T("تنزيل قائمة الحجوزات", "Download the bookings list")],
+    ["support", T("خدمة العملاء (كل القنوات)", "Customer service (all channels)"), T("صندوق الحالات: الدردشة، واتساب، SMS، البريد، المكالمات، تطبيق العميل", "The case inbox: chat, WhatsApp, SMS, email, calls, customer app")],
+    ["servicing", T("خدمة التذاكر", "Ticket servicing"), T("طلبات الإلغاء والاسترداد والتغيير وإعادة الإصدار، وتسعيرها وتنفيذها بعد الاعتماد", "Void, refund, exchange and reissue requests: quote them and complete them once approved")],
+    ["servicing_approve", T("اعتماد طلبات التذاكر", "Approve ticket requests"), T("الموافقة على المبالغ أو رفضها قبل التنفيذ", "Approve or reject the amounts before completion")],
     ["corporate", T("سفر الشركات (TMC)", "Corporate travel (TMC)"), T("الشركات والمسافرون والسياسات والموافقات وفواتير الشركات", "Companies, travelers, policies, approvals and company invoices")],
     ["billing", T("الفوترة والحسابات البنكية", "Billing & bank accounts"), T("إدخال الحسابات البنكية ووسائل الدفع، وبيانات الشركة، وتعديل الفواتير", "Enter bank accounts and payment methods, company details, and edit invoices")],
     ["ai_office", T("المساعد الذكي", "AI assistant"), T("يطلب من الموظفين الأذكياء: ردود، خطابات، مراجعات (بدون التكاليف والأرباح، وما يحتاج موافقة يذهب للمالك)", "Asks the AI employees for replies, letters and reviews (no costs or profit; anything needing approval goes to the owner)")],
@@ -90,6 +93,9 @@
     tasks: { icon: "i-check", t: () => (isOwner() ? T("المهام", "Tasks") : T("مهامي", "My tasks")), r: viewTasks, ok: () => true, badge: () => myOpenTasks().length },
     alerts: { icon: "i-calendar", t: () => T("تنبيهات السفر", "Travel alerts"), r: viewAlerts, ok: () => true, badge: () => upcoming(7).filter(needsReminder).length },
     bookings: { icon: "i-ticket", t: () => T("الحجوزات", "Bookings"), r: viewBookings, ok: () => true, badge: () => visibleBookings().filter((b) => b.status === "new").length },
+    support: { icon: "i-chat", t: () => T("خدمة العملاء", "Customer service"), r: viewSupport, ok: () => can("support") || DB.all("cases").length > 0, badge: () => DB.all("cases").filter((c) => ["open", "pending"].includes(c.status) && (c.unread || c.escalated)).length },
+    servicing: { icon: "i-shield", t: () => T("خدمة التذاكر والتغييرات", "Ticket servicing & changes"), r: viewServicing, ok: () => can("servicing") || can("servicing_approve") || can("bookings_issue"), badge: () => DB.all("serviceRequests").filter((r) => (can("servicing_approve") ? ["requested", "quoted"] : ["approved"]).includes(r.status)).length + DB.all("scheduleChanges").filter((x) => x.status === "new").length },
+    shifts: { icon: "i-calendar", t: () => T("الدوام والأداء", "Shifts & performance"), r: viewShifts, ok: () => true },
     customers: { icon: "i-users", t: () => T("العملاء", "Customers"), r: viewCustomers, ok: () => can("customers") },
     payments: { icon: "i-card", t: () => T("المدفوعات", "Payments"), r: viewPayments, ok: () => can("payments") },
     agents: { icon: "i-handshake", t: () => T("وكلاء B2B", "B2B agents"), r: viewAgents, ok: () => can("agents") || can("agents_manage") },
@@ -149,6 +155,7 @@
     $("#ofTitle").textContent = VIEWS[v].t();
     $("#ofView").innerHTML = "";
     VIEWS[v].r($("#ofView"));
+    if (v === "dashboard") svcDashboard($("#ofView"));
     document.body.classList.remove("nav-open");
   }
 
@@ -490,7 +497,7 @@
       ${id ? `<div class="dr-money">
         <div><span>${T("سعر البيع", "Sell")}</span>${money(b.sell)}</div>
         <div><span>${T("المدفوع", "Paid")}</span>${money(m.inn)}</div>
-        <div class="${m.due ? "neg" : ""}"><span>${b.source === "b2b" ? T("مستحق على الوكيل", "Due from agent") : T("مستحق على العميل", "Due from customer")}</span>${money(m.due)}</div>
+        <div class="${m.due ? "neg" : ""}"><span>${b.source === "b2b" ? T("مستحق على الوكيل", "Due from agent") : T("مستحق على العميل", "Due from customer")}</span>${money(m.due)}${fxText(m.due, b.currency, b.fxRate)}</div>
         ${owner ? `<div><span>${T("التكلفة", "Cost")}</span>${money(b.cost)}</div><div class="${m.payable ? "neg" : ""}"><span>${T("مستحق للمورد", "Owed to supplier")}</span>${money(m.payable)}</div>` : ""}
         ${prof ? `<div class="good"><span>${T("الربح", "Profit")}</span>${money(m.profit)}</div>` : ""}</div>` : ""}
       ${b.provider ? `<div class="prov-box">${icon("i-globe")}<div><b>${T("محجوز لدى", "Held with")} ${esc(PROVIDER_NAMES[b.provider] || b.provider)}</b><small dir="ltr">${T("مرجع المزود", "Provider ref")}: ${esc(b.providerRef)}${b.holdExpires ? ` · ${T("ينتهي الحجز", "Hold expires")} ${fmtTime(b.holdExpires)}` : ""}</small></div>
@@ -523,7 +530,8 @@
         <fieldset><legend>${T("المبالغ (USD)", "Amounts (USD)")}</legend><div class="f3">
           ${inp("sell", T("سعر البيع للعميل", "Sell price"), b.sell, "number", "ltr", ro(edit))}
           ${owner ? inp("cost", T("التكلفة (للمورد)", "Cost (to supplier)"), b.cost, "number", "ltr") : ""}
-          ${prof ? `<label class="fl"><span>${T("الربح", "Profit")}</span><output id="bkProfit" dir="ltr">${usd.format((b.sell || 0) - (b.cost || 0))}</output></label>` : ""}</div></fieldset>
+          ${prof ? `<label class="fl"><span>${T("الربح", "Profit")}</span><output id="bkProfit" dir="ltr">${usd.format((b.sell || 0) - (b.cost || 0))}</output></label>` : ""}
+          ${currencyFields(b, !edit)}</div></fieldset>
         ${area("notes", T("ملاحظات داخلية", "Internal notes"), b.notes)}
         <div class="dr-actions">
           <button type="submit" class="btn btn--primary">${T("حفظ", "Save")}</button>
@@ -537,7 +545,7 @@
           ${owner ? sel("dir", T("النوع", "Type"), { in: b.source === "b2b" ? T("مقبوض من الوكيل", "Received from agent") : T("مقبوض من العميل", "Received from customer"), out: T("مدفوع للمورد", "Paid to supplier"), refund: T("استرداد للعميل", "Refund to customer") }, "in") : `<input type="hidden" name="dir" value="in">`}
           ${inp("amount", T("المبلغ", "Amount"), m.due || "", "number", "ltr")}${sel("method", T("الطريقة", "Method"), METHOD(), "card")}${inp("date", T("التاريخ", "Date"), today(), "date")}${inp("ref", T("مرجع", "Reference"), "", "text", "ltr")}
           <button type="submit" class="btn btn--accent btn--sm">+ ${T("تسجيل دفعة", "Record payment")}</button>
-        </form>` : ""}</section>` : ""}`;
+        </form>` : ""}</section>${bookingSvcHtml(b)}` : ""}`;
     const f = $("#bkForm");
     // Corporate: travelers and cost centers follow the chosen company; the travel policy is checked live
     if (f.companyId) {
@@ -621,6 +629,7 @@
     if ($("#segAdd")) $("#segAdd").addEventListener("click", () => { const last = $$("#segRows [data-seg]").pop(); const prev = last ? { from: last.querySelector("[name=to]").value, date: last.querySelector("[name=date]").value } : {}; $("#segRows").insertAdjacentHTML("beforeend", segRow(prev, true)); bindSeg(); });
     bindSeg();
     if (prof) { const upd = () => ($("#bkProfit").textContent = usd.format((+f.sell.value || 0) - (+f.cost.value || 0))); f.sell.addEventListener("input", upd); f.cost.addEventListener("input", upd); }
+    bindCurrency(f);
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const d = Object.fromEntries(new FormData(f));
@@ -631,6 +640,7 @@
         travelers: d.travelers.split("\n").map((s) => s.trim()).filter(Boolean), pnr: d.pnr.trim().toUpperCase(),
         tickets: d.tickets.split(",").map((s) => s.trim()).filter(Boolean), sell: +d.sell || 0, notes: d.notes,
       };
+      if (edit && d.currency) { data.currency = d.currency; data.fxRate = d.currency === "USD" ? 1 : Math.max(0.000001, +d.fxRate || 1); }
       if (can("corporate") && f.companyId) Object.assign(data, { companyId: d.companyId || "", travelerId: d.travelerId || "", costCenterId: d.costCenterId || "", serviceFee: d.companyId ? Math.max(0, +d.serviceFee || 0) : 0 });
       if (segEdit) {
         data.baggage = (d.baggage || "").trim();
@@ -670,6 +680,7 @@
     if (id) {
       $("#bkInvoice").addEventListener("click", () => printInvoice(id));
       $("#bkTicket").addEventListener("click", () => openTicket(id));
+      bindBookingSvc(b);
       $("#bkMail").addEventListener("click", () => mailForm(b));
       const provAct = (btnId, action, okMsg) => { const btn = $(btnId); if (!btn) return; btn.addEventListener("click", async () => {
         if (btn.dataset.confirm !== "1") { btn.dataset.confirm = "1"; btn.textContent = T("اضغط مرة أخرى للتأكيد", "Press again to confirm"); return; }
@@ -1600,16 +1611,18 @@
         <div class="st-meta"><b>${T("ملف العميل", "Customer file")}</b><span>${esc(c.name || "")}</span><span>${fmtDate(today())}</span></div></header>
       <div class="inv-parties"><div><small>${T("العميل", "Customer")}</small><b>${esc(c.name || "—")}</b></div><div><small>${T("التواصل", "Contact")}</small><b dir="ltr">${esc([c.phone, c.email].filter(Boolean).join(" · ") || "—")}</b></div></div>
       <div class="kpi-grid kpi-grid--3">${kpi(T("الحجوزات", "Bookings"), count(c.n), T("آخر حجز", "Last") + " " + fmtDate(c.last))}${kpi(T("المشتريات", "Purchases"), money(c.sales), "")}${kpi(T("المتبقي", "Balance due"), money(c.due), "", c.due ? "warn" : "good")}</div>
+      <h4 class="tk-h">${T("التفضيلات والعائلة وبرامج الولاء", "Preferences, family and loyalty")}</h4>${crmHtml(c)}
       <h4 class="tk-h">${T("الحجوزات والتذاكر", "Bookings and tickets")}</h4>
       <table class="of-table"><thead><tr><th>${T("الحجز", "Booking")}</th><th>${T("المسار", "Route")}</th><th>${T("السفر", "Travel")}</th><th>PNR</th><th>${T("التذاكر", "Tickets")}</th><th>${T("المسافرون", "Travelers")}</th><th>${T("الحالة", "Status")}</th><th>${T("المبلغ", "Amount")}</th><th class="no-print"></th></tr></thead>
         <tbody>${bks.map((b) => `<tr><td dir="ltr" class="mono">${b.id}</td><td dir="ltr">${esc(b.route)}<br><small>${esc(b.airline)}</small></td><td>${fmtDate(b.depart)}${b.ret ? "<br>" + fmtDate(b.ret) : ""}</td><td dir="ltr" class="mono">${esc(b.pnr || "—")}</td><td dir="ltr" class="mono">${esc((b.tickets || []).join(", ") || "—")}</td><td>${esc((b.travelers || []).join("، ") || "—")}</td><td>${pill(b.status)}</td><td>${money(b.sell)}</td><td class="no-print"><button type="button" class="btn btn--ghost btn--sm" data-ticket="${b.id}">${icon("i-ticket")}${T("التذكرة", "Ticket")}</button></td></tr>`).join("")}</tbody></table>
       <h4 class="tk-h">${T("المدفوعات", "Payments")}</h4>
       ${pays.length ? `<table class="of-table"><thead><tr><th>${T("التاريخ", "Date")}</th><th>${T("الحجز", "Booking")}</th><th>${T("الطريقة", "Method")}</th><th>${T("المبلغ", "Amount")}</th></tr></thead><tbody>${pays.map((p) => `<tr><td>${fmtDate(p.date)}</td><td dir="ltr" class="mono">${p.bookingId}</td><td>${METHOD()[p.method] || p.method}</td><td class="${p.dir === "in" ? "pos" : "neg"}">${p.dir === "in" ? "+" : "−"}${money(p.amount)}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">${T("لا توجد مدفوعات.", "No payments.")}</p>`}
     </div>`;
-    openModal(T("ملف العميل", "Customer file") + " · " + (c.name || ""), `<div class="tk-actions"><button type="button" class="btn btn--primary btn--sm" id="cfPrint">${T("طباعة الملف", "Print file")}</button><button type="button" class="btn btn--ghost btn--sm" id="cfPdf">${T("حفظ PDF", "Save PDF")}</button><button type="button" class="btn btn--ghost btn--sm" id="cfCsv">Excel / CSV</button>${c.phone ? `<a class="btn btn--ghost btn--sm" href="tel:${esc(c.phone)}">${icon("i-phone")}${esc(c.phone)}</a>` : ""}</div>${html()}`, true);
+    openModal(T("ملف العميل", "Customer file") + " · " + (c.name || ""), `<div class="tk-actions"><button type="button" class="btn btn--primary btn--sm" id="cfPrint">${T("طباعة الملف", "Print file")}</button><button type="button" class="btn btn--ghost btn--sm" id="cfPdf">${T("حفظ PDF", "Save PDF")}</button><button type="button" class="btn btn--ghost btn--sm" id="cfCsv">Excel / CSV</button>${can("customers") || can("support") ? `<button type="button" class="btn btn--accent btn--sm" id="cfCrm">${T("تعديل التفضيلات والعائلة", "Edit preferences & family")}</button>` : ""}${c.phone ? `<a class="btn btn--ghost btn--sm" href="tel:${esc(c.phone)}">${icon("i-phone")}${esc(c.phone)}</a>` : ""}</div>${html()}`, true);
     $$("[data-ticket]", $("#ofModalBody")).forEach((b) => b.addEventListener("click", () => openTicket(b.dataset.ticket)));
     $("#cfPrint").addEventListener("click", () => printHtml(html()));
     $("#cfPdf").addEventListener("click", () => savePdf($("#custDoc"), `GreenTravel-${(c.name || "customer").replace(/\s+/g, "-")}.pdf`));
+    if ($("#cfCrm")) $("#cfCrm").addEventListener("click", () => crmForm(c, () => customerFile(c)));
     $("#cfCsv").addEventListener("click", () => downloadCsv(`customer-${(c.name || "file").replace(/\s+/g, "-")}`, ["booking", "created", "route", "airline", "depart", "return", "pnr", "tickets", "travelers", "status", "amount", "paid", "due"],
       bks.map((b) => { const m = bookingMoney(b); return [b.id, b.created, b.route, b.airline, b.depart, b.ret, b.pnr, (b.tickets || []).join(" "), (b.travelers || []).join("; "), b.status, b.sell, m.inn, m.due]; })));
   }
@@ -1722,6 +1735,8 @@
         <button type="button" class="btn btn--ghost btn--sm" id="acPrint">${icon("i-list")}${T("طباعة / PDF", "Print / PDF")}</button>
         <button type="button" class="btn btn--ghost btn--sm" id="acCsv">CSV</button>
         <button type="button" class="btn btn--accent btn--sm" id="acXls">${T("Excel: كل التقارير", "Excel: all reports")}</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="acQbo" title="QuickBooks Online: Settings → Import data → Journal entries">QuickBooks Online (CSV)</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="acIif" title="QuickBooks Desktop: File → Utilities → Import → IIF">QuickBooks Desktop (IIF)</button>
       </div>
       <section class="of-card" id="acCard"><header class="of-card__h"><h3>${tab[1]}</h3><small class="muted">${R.sub || ""}</small></header>${R.html}</section>`;
     $$("[data-actab]", el).forEach((b) => b.addEventListener("click", () => { ac.tab = b.dataset.actab; route(); }));
@@ -1735,6 +1750,8 @@
     }));
     $("#acPrint").addEventListener("click", () => printHtml(docWrap(tab[1], R.html.replace(/class="no-print[^"]*"/g, 'hidden'), R.sub || "")));
     $("#acCsv").addEventListener("click", () => downloadCsv(`${tab[0]}-${ac.from}-${ac.to}`, R.head, R.rows));
+    $("#acQbo").addEventListener("click", () => { quickbooksExport("qbo", inP); log(T("صدّر القيود إلى QuickBooks", "Exported journal to QuickBooks"), `${ac.from} → ${ac.to}`); });
+    $("#acIif").addEventListener("click", () => { quickbooksExport("iif", inP); log(T("صدّر القيود إلى QuickBooks", "Exported journal to QuickBooks"), `${ac.from} → ${ac.to}`); });
     $("#acXls").addEventListener("click", () => {
       const ctx = { all, inP, upTo };
       const sheets = AC_TABS().filter(([k]) => k !== "manual").map(([k, v]) => { const r = REPORT[k](ctx); return [v, r.head, r.rows]; });
@@ -1909,6 +1926,7 @@
       log(T("عدّل إعدادات مزود حجز", "Edited booking provider"), f.dataset.prov);
       toast(T("تم الحفظ", "Saved")); route();
     }));
+    channelsCard(el);
   }
 
   /* =========================================================
@@ -2254,6 +2272,610 @@
       [T("التذاكر", "Tickets"), ["date", "booking", "company", "traveler", "cost_center", "route", "airline", "pnr", "fare", "fee"], bk.map((b) => [b.ticketedAt || b.created, b.id, coName(b.companyId), tvName(b.travelerId), ccName(b.costCenterId), b.route, b.airline, b.pnr, b.sell, b.serviceFee])],
       [T("طلبات السفر", "Trip requests"), ["id", "company", "traveler", "route", "depart", "cabin", "fare", "in_policy", "reason", "status"], trips.map((r) => [r.id, coName(r.companyId), tvName(r.travelerId), `${r.origin}-${r.destination}`, r.depart, r.cabin, +r.estFare, (r.violations || []).length ? "no" : "yes", r.oopReason, r.status])],
     ]));
+  }
+
+  /* =========================================================
+     Customer service center: one inbox for every channel,
+     ticket servicing (void / refund / exchange / reissue),
+     airline schedule changes, staff shifts and performance,
+     CRM profiles, multi-currency and QuickBooks export
+     ========================================================= */
+  const CH = () => ({ chat: T("دردشة الموقع", "Website chat"), whatsapp: "WhatsApp", email: T("البريد", "Email"), phone: T("هاتف", "Phone"), sms: "SMS", app: T("تطبيق العميل", "Customer app"), walkin: T("زيارة المكتب", "Walk-in") });
+  const CH_IC = { chat: "i-chat", whatsapp: "i-chat", email: "i-mail", phone: "i-phone", sms: "i-chat", app: "i-users", walkin: "i-users" };
+  const CASE_ST = () => ({ open: T("مفتوحة", "Open"), pending: T("بانتظار العميل", "Waiting for customer"), resolved: T("تم الحل", "Resolved"), closed: T("مغلقة", "Closed") });
+  const CASE_PR = () => ({ urgent: T("طارئة (ساعة)", "Urgent (1 h)"), high: T("عالية (4 ساعات)", "High (4 h)"), normal: T("عادية (24 ساعة)", "Normal (24 h)"), low: T("منخفضة (72 ساعة)", "Low (72 h)") });
+  const SR_KIND = () => ({ void: T("إلغاء خلال نفس اليوم (Void)", "Void"), refund: T("استرداد", "Refund"), exchange: T("تغيير موعد/مسار (Exchange)", "Exchange"), reissue: T("إعادة إصدار", "Reissue"), cancel: T("إلغاء", "Cancel"), name_change: T("تصحيح اسم", "Name correction"), other: T("أخرى", "Other") });
+  const SR_ST = () => ({ requested: T("طلب جديد", "Requested"), quoted: T("تم التسعير", "Quoted"), approved: T("معتمد", "Approved"), rejected: T("مرفوض", "Rejected"), done: T("منفّذ", "Done"), cancelled: T("ملغى", "Cancelled") });
+  const CHG_ST = () => ({ new: T("جديد", "New"), notified: T("تم إبلاغ العميل", "Customer notified"), accepted: T("وافق العميل", "Customer accepted"), rejected: T("رفض العميل", "Customer rejected"), closed: T("مغلق", "Closed") });
+  const AVAIL = () => ({ online: T("متاح", "Available"), busy: T("مشغول", "Busy"), away: T("بعيد", "Away"), offline: T("غير متصل", "Offline") });
+  const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "MXN", "JOD", "SAR", "AED", "EGP", "TRY", "QAR", "KWD", "LBP", "IQD", "MAD"];
+  const SR_PILL = { requested: "new", quoted: "quoted", approved: "confirmed", rejected: "cancelled", done: "ticketed", cancelled: "cancelled" };
+  const CS_PILL = { open: "new", pending: "quoted", resolved: "ticketed", closed: "cancelled" };
+  const canSupport = () => can("support");
+  const canServ = () => can("servicing");
+  const approver = () => can("servicing_approve");
+  const digitsOf = (p) => String(p || "").replace(/\D/g, "");
+  const waLink = (phone, text) => `https://wa.me/${digitsOf(phone)}${text ? "?text=" + encodeURIComponent(text) : ""}`;
+  const fxText = (usdAmount, cur, rate) => (cur && cur !== "USD" ? `<small class="muted" dir="ltr">≈ ${new Intl.NumberFormat("en-US", { style: "currency", currency: cur, maximumFractionDigits: 0 }).format((usdAmount || 0) * (rate || 1))}</small>` : "");
+  const myCases = () => DB.all("cases");
+  const openCases = () => myCases().filter((c) => ["open", "pending"].includes(c.status));
+  const slaLate = (c) => c.status === "open" && !c.firstResponseAt && c.slaDue && new Date(c.slaDue) < new Date();
+  const msgsOf = (id) => DB.all("caseMessages").filter((m) => m.caseId === id);
+  const ago = (iso) => {
+    if (!iso) return "—";
+    const m = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (m < 1) return T("الآن", "now");
+    if (m < 60) return T(`قبل ${m} د`, `${m} min ago`);
+    const h = Math.round(m / 60);
+    return h < 48 ? T(`قبل ${h} س`, `${h} h ago`) : fmtDate(iso);
+  };
+  const slaBadge = (c) => {
+    if (!["open"].includes(c.status) || c.firstResponseAt || !c.slaDue) return "";
+    const mins = Math.round((new Date(c.slaDue) - Date.now()) / 60000);
+    if (mins < 0) return `<span class="tag tag--out">${T("تجاوز وقت الرد", "SLA missed")}</span>`;
+    return `<span class="tag ${mins < 60 ? "tag--out" : "tag--in"}">${T("الرد خلال", "Reply within")} ${mins < 60 ? mins + T(" د", " min") : Math.round(mins / 60) + T(" س", " h")}</span>`;
+  };
+  let chStatus = null; // which channels are connected (asked once per session)
+  async function channelStatus() {
+    if (chStatus) return chStatus;
+    try { chStatus = await DB.support("status", {}); } catch (e) { chStatus = { ai: false, whatsapp: false, sms: false, email: false, voice: false, error: e.message }; }
+    return chStatus;
+  }
+
+  /* ---------- Inbox ---------- */
+  const sc = { id: "", f: "open", ch: "", who: "", q: "" };
+  function viewSupport(el) {
+    const list = myCases().filter((c) => {
+      if (sc.f === "open" && !["open", "pending"].includes(c.status)) return false;
+      if (sc.f === "esc" && !(c.escalated && ["open", "pending"].includes(c.status))) return false;
+      if (sc.f === "late" && !slaLate(c)) return false;
+      if (sc.f === "done" && !["resolved", "closed"].includes(c.status)) return false;
+      if (sc.ch && c.channel !== sc.ch) return false;
+      if (sc.who === "me" && c.assignedTo !== me.id) return false;
+      if (sc.who === "none" && c.assignedTo) return false;
+      const q = sc.q.toLowerCase();
+      return !q || [c.id, c.customerName, c.customerPhone, c.customerEmail, c.subject, c.bookingId].join(" ").toLowerCase().includes(q);
+    });
+    if (!sc.id && list[0] && innerWidth > 900) sc.id = list[0].id;
+    const cnt = (f) => myCases().filter(f).length;
+    el.innerHTML = `
+      <div class="of-toolbar sc-bar">
+        <div class="seg">${[["open", T("المفتوحة", "Open"), cnt((c) => ["open", "pending"].includes(c.status))], ["esc", T("تحتاج موظفاً", "Needs a person"), cnt((c) => c.escalated && ["open", "pending"].includes(c.status))], ["late", T("متأخرة", "Late"), cnt(slaLate)], ["done", T("المنتهية", "Done"), 0], ["all", T("الكل", "All"), 0]]
+          .map(([k, v, n]) => `<button type="button" data-scf="${k}" class="${sc.f === k ? "is-active" : ""}">${v}${n ? ` <em class="nav-badge">${n}</em>` : ""}</button>`).join("")}</div>
+        <select id="scCh" aria-label="${T("القناة", "Channel")}"><option value="">${T("كل القنوات", "All channels")}</option>${Object.entries(CH()).map(([k, v]) => `<option value="${k}" ${sc.ch === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select id="scWho" aria-label="${T("المسؤول", "Owner")}"><option value="">${T("كل الموظفين", "Everyone")}</option><option value="me" ${sc.who === "me" ? "selected" : ""}>${T("المسندة إليّ", "Assigned to me")}</option><option value="none" ${sc.who === "none" ? "selected" : ""}>${T("غير مسندة", "Unassigned")}</option></select>
+        <input type="search" id="scQ" placeholder="${T("بحث: اسم، هاتف، رقم حجز", "Search: name, phone, booking")}" value="${esc(sc.q)}">
+        <span class="spacer"></span>
+        <label class="fl fl--inline"><span>${T("حالتي", "My status")}</span><select id="scAvail">${Object.entries(AVAIL()).map(([k, v]) => `<option value="${k}" ${(me.availability || "offline") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+        ${canSupport() ? `<button type="button" class="btn btn--primary btn--sm" id="scNew">+ ${T("حالة جديدة (اتصال / بريد / زيارة)", "New case (call / email / walk-in)")}</button>` : ""}
+      </div>
+      <div class="sc-layout ${sc.id ? "has-case" : ""}">
+        <aside class="sc-list of-card" aria-label="${T("الحالات", "Cases")}">${list.length ? list.map((c) => `
+          <button type="button" class="sc-item ${c.id === sc.id ? "is-active" : ""} ${c.unread ? "is-unread" : ""}" data-case="${c.id}">
+            <span class="sc-ch sc-ch--${c.channel}">${icon(CH_IC[c.channel] || "i-chat")}</span>
+            <span class="sc-main"><b>${esc(c.customerName || c.customerPhone || c.customerEmail || c.id)}</b><small>${esc(c.subject || CH()[c.channel])}</small>
+              <span class="sc-tags">${c.escalated && ["open", "pending"].includes(c.status) ? `<span class="tag tag--out">${T("يحتاج موظفاً", "Needs a person")}</span>` : ""}${slaBadge(c)}${c.priority === "urgent" || c.priority === "high" ? `<span class="tag tag--out">${CASE_PR()[c.priority].split(" (")[0]}</span>` : ""}</span></span>
+            <span class="sc-side"><small>${ago(c.lastMessageAt)}</small>${c.unread ? `<em class="nav-badge">${c.unread}</em>` : ""}</span>
+          </button>`).join("") : `<p class="muted empty">${T("لا توجد حالات هنا.", "No cases here.")}</p>`}</aside>
+        <section class="sc-case of-card" id="scCase"></section>
+      </div>`;
+    $$("[data-scf]", el).forEach((b) => b.addEventListener("click", () => { sc.f = b.dataset.scf; sc.id = ""; route(); }));
+    $("#scCh").addEventListener("change", (e) => { sc.ch = e.target.value; route(); });
+    $("#scWho").addEventListener("change", (e) => { sc.who = e.target.value; route(); });
+    $("#scQ").addEventListener("input", (e) => { sc.q = e.target.value; clearTimeout(viewSupport.t); viewSupport.t = setTimeout(() => { route(); const q = $("#scQ"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 350); });
+    $("#scAvail").addEventListener("change", async (e) => { try { await DB.rpc("set_availability", { p: e.target.value }); me.availability = e.target.value; toast(T("تم تحديث حالتك", "Your status was updated")); } catch (er) { errToast(er); } });
+    if ($("#scNew")) $("#scNew").addEventListener("click", () => caseForm());
+    $$("[data-case]", el).forEach((b) => b.addEventListener("click", () => { sc.id = b.dataset.case; route(); }));
+    if (sc.id) caseView($("#scCase"), sc.id);
+  }
+
+  function caseView(box, id) {
+    const c = DB.get("cases", id);
+    if (!c) { box.innerHTML = `<p class="muted empty">${T("اختر حالة من القائمة.", "Choose a case from the list.")}</p>`; return; }
+    const msgs = msgsOf(id);
+    const b = c.bookingId ? DB.get("bookings", c.bookingId) : null;
+    const staffOpts = DB.all("staff").filter((s) => s.status === "active").map((s) => `<option value="${s.id}" ${c.assignedTo === s.id ? "selected" : ""}>${esc(s.name)} · ${AVAIL()[s.availability || "offline"]}</option>`).join("");
+    const sendLabel = { whatsapp: T("إرسال واتساب", "Send on WhatsApp"), sms: T("إرسال SMS", "Send SMS"), email: T("إرسال بالبريد", "Send email"), chat: T("إرسال في الدردشة", "Send in chat"), app: T("إرسال في التطبيق", "Send in the app"), phone: T("تسجيل ما قيل للعميل", "Log what you told the customer"), walkin: T("تسجيل ما قيل للعميل", "Log what you told the customer") }[c.channel];
+    const reqs = c.bookingId ? DB.all("serviceRequests").filter((r) => r.bookingId === c.bookingId) : [];
+    box.innerHTML = `
+      <header class="sc-head">
+        <button type="button" class="btn btn--ghost btn--sm sc-back" id="scBack">← ${T("القائمة", "List")}</button>
+        <div><span class="mono" dir="ltr">${esc(c.id)}</span> · <span>${CH()[c.channel]}</span>
+          <h3>${esc(c.customerName || T("عميل", "Customer"))}</h3>
+          <small dir="ltr">${esc([c.customerPhone && "+" + c.customerPhone.replace(/^\+/, ""), c.customerEmail].filter(Boolean).join(" · ") || "—")}</small></div>
+        <div class="sc-head__act">
+          ${c.customerPhone ? `<a class="btn btn--ghost btn--sm" href="tel:+${esc(digitsOf(c.customerPhone))}">${icon("i-phone")}${T("اتصال", "Call")}</a><a class="btn btn--ghost btn--sm" target="_blank" rel="noopener" href="${waLink(c.customerPhone)}">WhatsApp</a>` : ""}
+          ${b ? `<button type="button" class="btn btn--ghost btn--sm" data-bk="${b.id}">${icon("i-ticket")}${b.id}</button>` : ""}
+        </div>
+      </header>
+      <form class="sc-ctrl" id="scCtrl">
+        ${sel("status", T("الحالة", "Status"), CASE_ST(), c.status)}
+        ${sel("priority", T("الأولوية", "Priority"), CASE_PR(), c.priority)}
+        <label class="fl"><span>${T("المسؤول", "Assigned to")}</span><select name="assignedTo"><option value="">—</option>${staffOpts}</select></label>
+        <label class="fl"><span>${T("رقم الحجز", "Booking")}</span><input name="bookingId" dir="ltr" value="${esc(c.bookingId || "")}" placeholder="GT-1001"></label>
+        <label class="chk"><input type="checkbox" name="aiOn" ${c.aiOn ? "checked" : ""}> ${T("المساعد الذكي يرد", "AI assistant replies")}</label>
+      </form>
+      ${reqs.length ? `<div class="sc-reqs">${reqs.map((r) => `<button type="button" class="tag tag--in" data-sr="${r.id}">${r.id} · ${SR_KIND()[r.kind]} · ${SR_ST()[r.status]}</button>`).join(" ")}</div>` : ""}
+      <ol class="sc-thread" id="scThread">${msgs.map((m) => `
+        <li class="msg msg--${m.dir} ${m.status === "failed" ? "msg--failed" : ""}">
+          ${m.dir === "system" ? `<small>${esc(m.body)} · ${fmtTime(m.createdAt)}</small>` : `
+          <div class="msg__b" dir="auto">${esc(m.body)}</div>
+          <small>${m.dir === "in" ? esc(c.customerName || T("العميل", "Customer")) : m.dir === "ai" ? T("المساعد الذكي", "AI assistant") : m.dir === "note" ? `${T("ملاحظة داخلية", "Internal note")} · ${esc(m.authorName)}` : esc(m.authorName)} · ${fmtTime(m.createdAt)}${m.status === "failed" ? ` · <b class="neg">${T("لم يُرسل", "Not sent")}: ${esc((m.meta || {}).error || "")}</b>` : ""}</small>`}
+        </li>`).join("") || `<li class="muted">${T("لا توجد رسائل بعد.", "No messages yet.")}</li>`}</ol>
+      ${["closed"].includes(c.status) ? "" : `<form class="sc-compose" id="scCompose" novalidate>
+        <textarea name="text" rows="3" dir="auto" placeholder="${T("اكتب ردك…", "Write your reply…")}" aria-label="${T("الرد", "Reply")}"></textarea>
+        <div class="sc-compose__act">
+          <button type="submit" class="btn btn--primary btn--sm" name="send">${sendLabel}</button>
+          <button type="button" class="btn btn--ghost btn--sm" id="scNote">${T("ملاحظة داخلية", "Internal note")}</button>
+          <button type="button" class="btn btn--ghost btn--sm" id="scDraft">${icon("i-zap")}${T("مسودة بالذكاء الصناعي", "AI draft")}</button>
+          <label class="chk"><input type="checkbox" name="pending"> ${T("بانتظار رد العميل", "Wait for customer")}</label>
+          ${canServ() && c.bookingId ? `<button type="button" class="btn btn--ghost btn--sm" id="scSr">+ ${T("طلب خدمة على التذكرة", "Ticket service request")}</button>` : ""}
+          <button type="button" class="btn btn--ghost btn--sm" id="scResolve">${T("تم الحل", "Mark resolved")}</button>
+        </div>
+        <p class="muted small" id="scHint"></p>
+      </form>`}`;
+    const th = $("#scThread"); th.scrollTop = th.scrollHeight;
+    $("#scBack").addEventListener("click", () => { sc.id = ""; route(); });
+    $$("[data-bk]", box).forEach((x) => x.addEventListener("click", () => openBooking(x.dataset.bk)));
+    $$("[data-sr]", box).forEach((x) => x.addEventListener("click", () => srForm(c.bookingId, x.dataset.sr)));
+    // Opening a case marks it read
+    if (c.unread) DB.saveRow("support_cases", { id: c.id, unread: 0 }).catch(() => {});
+    $("#scCtrl").addEventListener("change", async (e) => {
+      const f = e.currentTarget, row = { id: c.id };
+      if (e.target.name === "bookingId") { const v = f.bookingId.value.trim().toUpperCase(); if (v && !DB.get("bookings", v)) { toast(T("رقم الحجز غير موجود", "Booking not found")); return; } row.booking_id = v || null; }
+      else if (e.target.name === "aiOn") { row.ai_on = f.aiOn.checked; if (f.aiOn.checked) row.escalated = false; }
+      else if (e.target.name === "assignedTo") row.assigned_to = f.assignedTo.value || null;
+      else row[e.target.name] = e.target.value;
+      try { await DB.saveRow("support_cases", row); log(T("عدّل حالة خدمة عملاء", "Updated support case"), c.id); } catch (er) { errToast(er); }
+    });
+    const form = $("#scCompose");
+    if (!form) return;
+    channelStatus().then((s) => {
+      const hint = $("#scHint"); if (!hint) return;
+      const off = (c.channel === "whatsapp" && !s.whatsapp) || (c.channel === "sms" && !s.sms) || (c.channel === "email" && !s.email);
+      if (off) hint.innerHTML = `${icon("i-lock")} ${T("هذه القناة غير مربوطة بعد، فسيُسجَّل الرد دون إرساله. يمكنك إرساله يدوياً:", "This channel is not connected yet, so the reply is recorded but not sent. You can send it by hand:")} ${c.customerPhone ? `<a href="#" id="scWaHand">WhatsApp</a>` : ""}`;
+      const wa = $("#scWaHand"); if (wa) wa.addEventListener("click", (e) => { e.preventDefault(); open(waLink(c.customerPhone, form.text.value), "_blank", "noopener"); });
+    });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = form.text.value.trim();
+      if (!text) return form.text.focus();
+      const btn = form.querySelector("[type=submit]"); btn.disabled = true;
+      try {
+        const r = await DB.support("reply", { caseId: c.id, text, status: form.pending.checked ? "pending" : undefined });
+        toast(r.ok ? T("تم إرسال الرد", "Reply sent") : T("حُفظ الرد لكن لم يُرسل: ", "Saved, but not sent: ") + (r.error || ""));
+        log(T("ردّ على حالة خدمة عملاء", "Replied to support case"), c.id);
+      } catch (er) { btn.disabled = false; errToast(er); }
+    });
+    $("#scNote").addEventListener("click", async () => {
+      const text = form.text.value.trim();
+      if (!text) return form.text.focus();
+      try { await DB.saveRow("case_messages", { case_id: c.id, dir: "note", author: viewer().id, author_name: viewer().name, body: text, channel: c.channel }); } catch (er) { errToast(er); }
+    });
+    $("#scDraft").addEventListener("click", async (e) => {
+      const btn = e.currentTarget; btn.disabled = true; btn.textContent = T("يكتب…", "Writing…");
+      try { const r = await DB.support("draft", { caseId: c.id }); form.text.value = r.text || ""; form.text.focus(); }
+      catch (er) { toast(/ANTHROPIC|not connected/i.test(er.message) ? T("المساعد الذكي غير مربوط بعد (مفتاح Anthropic).", "The AI assistant is not connected yet (Anthropic key).") : er.message); }
+      btn.disabled = false; btn.innerHTML = `${icon("i-zap")}${T("مسودة بالذكاء الصناعي", "AI draft")}`;
+    });
+    $("#scResolve").addEventListener("click", async () => { try { await DB.saveRow("support_cases", { id: c.id, status: "resolved" }); toast(T("أُغلقت الحالة كمحلولة", "Case resolved")); } catch (er) { errToast(er); } });
+    if ($("#scSr")) $("#scSr").addEventListener("click", () => srForm(c.bookingId, "", { caseId: c.id }));
+  }
+
+  // Log a phone call, an email or a walk-in visit as a case
+  function caseForm(preset) {
+    const p = Object.assign({ channel: "phone", priority: "normal" }, preset || {});
+    openModal(T("حالة خدمة عملاء جديدة", "New support case"), `<form id="cfNew" class="dr-form" novalidate><div class="f3">
+      ${sel("channel", T("القناة", "Channel"), (({ chat, app, ...rest }) => rest)(CH()), p.channel)}
+      ${sel("priority", T("الأولوية", "Priority"), CASE_PR(), p.priority)}
+      ${inp("bookingId", T("رقم الحجز (اختياري)", "Booking (optional)"), p.bookingId || "", "text", "ltr")}
+      ${inp("name", T("اسم العميل", "Customer name"), p.name || "")}${inp("phone", T("الهاتف", "Phone"), p.phone || "", "tel", "ltr")}${inp("email", T("البريد", "Email"), p.email || "", "email", "ltr")}
+      ${inp("subject", T("الموضوع", "Subject"), p.subject || "")}</div>
+      ${area("body", T("ماذا قال العميل / ماذا يطلب", "What the customer said / asks for"), "", 'rows="4" required')}
+      <div class="dr-actions"><button type="submit" class="btn btn--primary">${T("إنشاء الحالة", "Create case")}</button></div></form>`);
+    $("#cfNew").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      if (!d.body.trim()) return toast(T("اكتب طلب العميل", "Write the customer's request"));
+      const bk = d.bookingId.trim().toUpperCase();
+      if (bk && !DB.get("bookings", bk)) return toast(T("رقم الحجز غير موجود", "Booking not found"));
+      try {
+        const row = await DB.saveRow("support_cases", { channel: d.channel, priority: d.priority, booking_id: bk || null, customer_name: d.name.trim(), customer_phone: digitsOf(d.phone), customer_email: d.email.trim().toLowerCase(), subject: d.subject.trim() || d.body.trim().slice(0, 80), assigned_to: viewer().id, ai_on: false, created_by: viewer().id });
+        await DB.saveRow("case_messages", { case_id: row.id, dir: "note", author: viewer().id, author_name: viewer().name, body: d.body.trim(), channel: d.channel });
+        closeModal(); sc.id = row.id; sc.f = "open"; location.hash = "support"; route();
+        log(T("أنشأ حالة خدمة عملاء", "Created support case"), row.id);
+      } catch (er) { errToast(er); }
+    });
+  }
+
+  /* ---------- Ticket servicing ---------- */
+  const sv = { tab: "requests", f: "active" };
+  function viewServicing(el) {
+    const reqs = DB.all("serviceRequests").filter((r) => sv.f === "all" || (sv.f === "active" ? ["requested", "quoted", "approved"].includes(r.status) : sv.f === "approve" ? ["requested", "quoted"].includes(r.status) : r.status === sv.f));
+    const chg = DB.all("scheduleChanges");
+    el.innerHTML = `
+      <div class="ac-tabs" role="tablist">
+        <button type="button" role="tab" data-svtab="requests" class="${sv.tab === "requests" ? "is-active" : ""}">${T("طلبات خدمة التذاكر", "Ticket service requests")}</button>
+        <button type="button" role="tab" data-svtab="changes" class="${sv.tab === "changes" ? "is-active" : ""}">${T("تغييرات جداول الطيران", "Airline schedule changes")} ${chg.filter((x) => x.status === "new").length ? `<em class="nav-badge">${chg.filter((x) => x.status === "new").length}</em>` : ""}</button>
+      </div>
+      <p class="hint">${icon("i-shield")}${T("كل طلب (إلغاء، استرداد، تغيير، إعادة إصدار، تصحيح اسم) يمر بخطوات: طلب ← تسعير حسب شروط شركة الطيران ← موافقة المعتمد ← تنفيذ. عند التنفيذ يُحدَّث الحجز ويُسجَّل الاسترداد في المحاسبة تلقائياً، ويُحفظ سجل كامل بمن فعل ماذا ومتى.", "Every request (void, refund, exchange, reissue, name correction) goes: request → quote from the airline fare rules → approval → completion. Completing it updates the booking and records any refund in accounting automatically, with a full history of who did what and when.")}</p>
+      <div id="svBody"></div>`;
+    $$("[data-svtab]", el).forEach((b) => b.addEventListener("click", () => { sv.tab = b.dataset.svtab; route(); }));
+    const body = $("#svBody");
+    if (sv.tab === "changes") return changesTable(body, chg);
+    body.innerHTML = `<div class="of-toolbar"><div class="seg">${[["active", T("الجارية", "Active")], ["approve", T("بانتظار الموافقة", "Waiting for approval")], ["done", T("المنفذة", "Done")], ["all", T("الكل", "All")]].map(([k, v]) => `<button type="button" data-svf="${k}" class="${sv.f === k ? "is-active" : ""}">${v}</button>`).join("")}</div>
+      <span class="spacer"></span>${canServ() ? `<button type="button" class="btn btn--primary btn--sm" id="svNew">+ ${T("طلب جديد", "New request")}</button>` : ""}</div>
+      <section class="of-card">${reqs.length ? `<div class="table-wrap"><table class="of-table"><thead><tr><th>${T("الطلب", "Request")}</th><th>${T("الحجز", "Booking")}</th><th>${T("النوع", "Type")}</th><th>${T("من", "From")}</th><th>${T("فرق السعر", "Fare diff.")}</th><th>${T("غرامة + رسوم", "Penalty + fee")}</th><th>${T("استرداد", "Refund")}</th><th>${T("الحالة", "Status")}</th><th>${T("التاريخ", "Date")}</th></tr></thead>
+        <tbody>${reqs.map((r) => { const b = DB.get("bookings", r.bookingId) || {}; return `<tr class="row-link" data-srow="${r.id}" tabindex="0"><td class="mono" dir="ltr">${r.id}</td><td><span class="mono" dir="ltr">${esc(r.bookingId)}</span><br><small>${esc((b.customer || {}).name || "")} · ${esc(b.route || "")}</small></td><td>${SR_KIND()[r.kind]}</td><td>${{ office: T("المكتب", "Office"), customer: T("العميل (التطبيق)", "Customer (app)"), ai: T("المساعد الذكي", "AI assistant") }[r.via]}</td><td>${money(r.fareDiff)}</td><td>${money(+r.penalty + +r.fee)}</td><td>${money(r.refundAmount)}</td><td><span class="pill pill--${SR_PILL[r.status]}">${SR_ST()[r.status]}</span></td><td>${fmtDate(r.createdAt)}</td></tr>`; }).join("")}</tbody></table></div>`
+        : `<p class="muted empty">${T("لا توجد طلبات هنا.", "No requests here.")}</p>`}</section>`;
+    $$("[data-svf]", body).forEach((b) => b.addEventListener("click", () => { sv.f = b.dataset.svf; route(); }));
+    $$("[data-srow]", body).forEach((tr) => { const go = () => { const r = DB.get("serviceRequests", tr.dataset.srow); srForm(r.bookingId, r.id); }; tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go()); });
+    if ($("#svNew")) $("#svNew").addEventListener("click", () => {
+      openModal(T("طلب خدمة جديد", "New service request"), `<form id="svPick" class="dr-form" novalidate><div class="f3">${inp("bk", T("رقم الحجز", "Booking"), "", "text", "ltr", 'placeholder="GT-1001" required')}</div><div class="dr-actions"><button class="btn btn--primary" type="submit">${T("متابعة", "Continue")}</button></div></form>`);
+      $("#svPick").addEventListener("submit", (e) => { e.preventDefault(); const v = e.target.bk.value.trim().toUpperCase(); if (!DB.get("bookings", v)) return toast(T("رقم الحجز غير موجود أو غير مسند إليك", "Booking not found or not assigned to you")); srForm(v); });
+    });
+  }
+
+  function srForm(bookingId, srId, opt = {}) {
+    const b = DB.get("bookings", bookingId);
+    if (!b) return toast(T("الحجز غير موجود", "Booking not found"));
+    const r = srId ? DB.get("serviceRequests", srId) : { kind: "exchange", status: "requested", reason: "", oldFare: b.sell, newFare: b.sell, penalty: 0, fee: 0, refundAmount: 0, refundMethod: "card", newTickets: [], newDepart: "", newRet: "", newTravelers: null, history: [], via: "office" };
+    if (!r) return toast(T("الطلب غير موجود", "Request not found"));
+    const closed = ["done", "rejected", "cancelled"].includes(r.status);
+    const editable = canServ() && !closed && (r.status !== "approved" || approver());
+    const ro = editable ? "" : "readonly";
+    const paid = DB.paidIn(b.id);
+    const total = () => Math.max(0, (+r.newFare || 0) - (+r.oldFare || 0)) + (+r.penalty || 0) + (+r.fee || 0);
+    openModal(`${r.id || T("طلب خدمة جديد", "New service request")} · ${b.id}`, `
+      <div class="sr-sum"><div><small>${T("الحجز", "Booking")}</small><b dir="ltr">${esc(b.id)} · ${esc(b.route)}</b><small>${esc(b.customer.name)} · ${fmtDate(b.depart)} · PNR <span dir="ltr">${esc(b.pnr || "—")}</span></small></div>
+        <div><small>${T("سعر البيع", "Sell")}</small><b>${money(b.sell)}</b><small>${T("المدفوع", "Paid")} ${money(paid)}</small></div>
+        ${r.id ? `<div><small>${T("الحالة", "Status")}</small><b><span class="pill pill--${SR_PILL[r.status]}">${SR_ST()[r.status]}</span></b><small>${{ office: T("من المكتب", "From the office"), customer: T("من العميل", "From the customer"), ai: T("من المساعد الذكي", "From the AI assistant") }[r.via]}</small></div>` : ""}</div>
+      <form id="srF" class="dr-form" novalidate>
+        <div class="f3">
+          <label class="fl"><span>${T("النوع", "Type")}</span><select name="kind" ${r.id ? "disabled" : ""}>${Object.entries(SR_KIND()).map(([k, v]) => `<option value="${k}" ${k === r.kind ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+          ${inp("oldFare", T("السعر الحالي", "Current fare"), r.oldFare, "number", "ltr", ro)}
+          <span class="sr-x" data-k="exchange reissue">${inp("newFare", T("السعر الجديد", "New fare"), r.newFare, "number", "ltr", ro)}</span>
+          ${inp("penalty", T("غرامة شركة الطيران", "Airline penalty"), r.penalty, "number", "ltr", ro)}
+          ${inp("fee", T("رسوم خدمتنا", "Our service fee"), r.fee, "number", "ltr", ro)}
+          <span class="sr-x" data-k="void refund cancel">${inp("refundAmount", T("المبلغ المسترد للعميل", "Refund to customer"), r.refundAmount, "number", "ltr", ro)}</span>
+          <span class="sr-x" data-k="void refund cancel">${editable ? sel("refundMethod", T("طريقة الاسترداد", "Refund method"), METHOD(), r.refundMethod) : inp("refundMethod", T("طريقة الاسترداد", "Refund method"), METHOD()[r.refundMethod], "text", "", "readonly")}</span>
+          <span class="sr-x" data-k="exchange reissue">${inp("newDepart", T("تاريخ الذهاب الجديد", "New departure date"), r.newDepart || "", "date", "", ro)}</span>
+          <span class="sr-x" data-k="exchange reissue">${inp("newRet", T("تاريخ العودة الجديد", "New return date"), r.newRet || "", "date", "", ro)}</span>
+          <span class="sr-x" data-k="exchange reissue name_change">${inp("newTickets", T("أرقام التذاكر الجديدة (افصل بفاصلة)", "New ticket numbers (comma-separated)"), (r.newTickets || []).join(", "), "text", "ltr", closed ? "readonly" : "")}</span>
+        </div>
+        <span class="sr-x" data-k="name_change">${area("newTravelers", T("الأسماء بعد التصحيح (اسم في كل سطر)", "Names after the correction (one per line)"), (r.newTravelers || b.travelers || []).join("\n"), ro)}</span>
+        ${area("reason", T("التفاصيل وسبب الطلب", "Details and reason"), r.reason, ro)}
+        <p class="sr-total" id="srTotal"></p>
+        <div class="dr-actions">
+          ${editable ? `<button type="submit" class="btn btn--primary" name="save">${r.id ? T("حفظ", "Save") : T("إنشاء الطلب", "Create request")}</button>` : ""}
+          ${r.id && editable && r.status === "requested" ? `<button type="button" class="btn btn--ghost" data-st="quoted">${T("تم التسعير", "Mark quoted")}</button>` : ""}
+          ${r.id && approver() && ["requested", "quoted"].includes(r.status) ? `<button type="button" class="btn btn--accent" data-st="approved">${T("اعتماد", "Approve")}</button><button type="button" class="btn btn--ghost danger" data-st="rejected">${T("رفض", "Reject")}</button>` : ""}
+          ${r.id && canServ() && r.status === "approved" ? `<button type="button" class="btn btn--accent" id="srDone">${T("تنفيذ على الحجز", "Complete on the booking")}</button>` : ""}
+          ${r.id && canServ() && !closed ? `<button type="button" class="btn btn--ghost" id="srMsg">${icon("i-mail")}${T("إرسال العرض للعميل", "Send the quote to the customer")}</button><button type="button" class="btn btn--ghost danger" data-st="cancelled">${T("إلغاء الطلب", "Cancel request")}</button>` : ""}
+        </div>
+      </form>
+      ${r.history && r.history.length ? `<h4 class="tk-h">${T("السجل", "History")}</h4><ol class="sr-hist">${r.history.map((h) => `<li><b>${SR_ST()[h.status] || h.status}</b> · ${esc(h.by || "")} · ${fmtTime(h.at)}${h.note ? `<br><small>${esc(h.note)}</small>` : ""}</li>`).join("")}</ol>` : ""}`, true);
+    const f = $("#srF");
+    const kindNow = () => (f.kind ? f.kind.value : r.kind);
+    const paint = () => {
+      const k = kindNow();
+      $$(".sr-x", f).forEach((x) => (x.hidden = !x.dataset.k.split(" ").includes(k)));
+      const diff = (+f.newFare.value || 0) - (+f.oldFare.value || 0), pen = (+f.penalty.value || 0) + (+f.fee.value || 0);
+      $("#srTotal").innerHTML = ["exchange", "reissue"].includes(k) ? `${T("يدفع العميل", "Customer pays")}: <b>${money(Math.max(0, diff) + pen)}</b> <small class="muted">(${T("فرق السعر", "fare difference")} ${money(Math.max(0, diff))} + ${T("غرامة ورسوم", "penalty and fee")} ${money(pen)})</small>`
+        : ["void", "refund", "cancel"].includes(k) ? `${T("يُسترد للعميل", "Refund to customer")}: <b>${money(+f.refundAmount.value || 0)}</b> <small class="muted">${T("من أصل المدفوع", "of the paid")} ${money(paid)} · ${T("الاقتراح: المدفوع ناقص الغرامة والرسوم", "suggested: paid minus penalty and fee")} = ${money(Math.max(0, paid - pen))}</small>`
+        : k === "name_change" ? `${T("يدفع العميل", "Customer pays")}: <b>${money(pen)}</b>` : "";
+    };
+    f.addEventListener("input", paint); f.addEventListener("change", paint); paint();
+    const rowFrom = () => {
+      const d = Object.fromEntries(new FormData(f));
+      const row = { old_fare: +d.oldFare || 0, new_fare: +(d.newFare ?? 0) || 0, penalty: +d.penalty || 0, fee: +d.fee || 0, refund_amount: +(d.refundAmount ?? 0) || 0, reason: (d.reason || "").trim(),
+        new_tickets: (d.newTickets || "").split(",").map((s) => s.trim()).filter(Boolean), new_depart: d.newDepart || null, new_ret: d.newRet || null };
+      if (d.refundMethod && METHOD()[d.refundMethod]) row.refund_method = d.refundMethod;
+      if (kindNow() === "name_change") row.new_travelers = (d.newTravelers || "").split("\n").map((s) => s.trim()).filter(Boolean);
+      if (!["exchange", "reissue"].includes(kindNow())) row.new_fare = row.old_fare;
+      return row;
+    };
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const row = rowFrom();
+      if (!row.reason && !r.id) return toast(T("اكتب تفاصيل الطلب", "Write the request details"));
+      try {
+        if (r.id) { await DB.saveRow("service_requests", Object.assign({ id: r.id }, row)); toast(T("تم الحفظ", "Saved")); }
+        else {
+          const n = await DB.saveRow("service_requests", Object.assign({ booking_id: b.id, kind: f.kind.value, via: "office", case_id: opt.caseId || null }, row));
+          log(T("أنشأ طلب خدمة تذكرة", "Created ticket service request"), n.id);
+          srForm(b.id, n.id); return;
+        }
+        srForm(b.id, r.id);
+      } catch (er) { errToast(er); }
+    });
+    $$("[data-st]", f).forEach((x) => x.addEventListener("click", async () => {
+      const st = x.dataset.st;
+      if (st === "rejected" || st === "cancelled") { if (!confirm(T("تأكيد؟", "Are you sure?"))) return; }
+      try {
+        const patch = Object.assign({ id: r.id, status: st }, editable && st !== "cancelled" && st !== "rejected" ? rowFrom() : {});
+        await DB.saveRow("service_requests", patch);
+        log(`${T("طلب خدمة", "Service request")}: ${SR_ST()[st]}`, r.id);
+        srForm(b.id, r.id);
+      } catch (er) { errToast(er); }
+    }));
+    if ($("#srDone")) $("#srDone").addEventListener("click", async () => {
+      const tickets = f.newTickets ? f.newTickets.value.split(",").map((s) => s.trim()).filter(Boolean) : [];
+      if (["exchange", "reissue"].includes(r.kind) && !tickets.length && !confirm(T("لا توجد أرقام تذاكر جديدة. تنفيذ دون تغيير أرقام التذاكر؟", "No new ticket numbers. Complete without changing ticket numbers?"))) return;
+      try {
+        await DB.rpc("service_complete", { p_id: r.id, p_tickets: tickets.length ? tickets : null });
+        await DB.reload();
+        log(T("نفّذ طلب خدمة على الحجز", "Completed service request on the booking"), r.id);
+        toast(T("تم التنفيذ وتحديث الحجز", "Done: the booking was updated"));
+        srForm(b.id, r.id);
+      } catch (er) { errToast(er); }
+    });
+    if ($("#srMsg")) $("#srMsg").addEventListener("click", () => {
+      const k = r.kind, diff = Math.max(0, r.fareDiff || 0), pen = +r.penalty + +r.fee;
+      const en = ["exchange", "reissue"].includes(k)
+        ? `Dear ${b.customer.name},\nWe checked the airline's fare rules for your change on booking ${b.id} (${b.route}).\nFare difference: $${diff}\nAirline penalty and service fee: $${pen}\nTotal to pay: $${diff + pen}\nPlease reply to approve, and we will reissue your ticket.`
+        : ["void", "refund", "cancel"].includes(k) ? `Dear ${b.customer.name},\nWe checked the airline's fare rules for booking ${b.id} (${b.route}).\nAmount to be refunded to you: $${+r.refundAmount}${pen ? ` (after the airline penalty and service fee of $${pen})` : ""}.\nPlease reply to confirm, and we will process it.` : `Dear ${b.customer.name},\nRegarding your request ${r.id} on booking ${b.id}: the cost is $${pen}. Please reply to approve.`;
+      notifyForm(b, en, null, T("إرسال العرض للعميل", "Send the quote to the customer"));
+    });
+  }
+
+  /* ---------- Airline schedule changes ---------- */
+  function changesTable(box, list) {
+    box.innerHTML = `<div class="of-toolbar"><span class="muted">${T("تُسجَّل تلقائياً من المزود (Duffel) أو يدوياً عند وصول إشعار من شركة الطيران.", "Recorded automatically from the provider (Duffel), or by hand when the airline sends a notice.")}</span><span class="spacer"></span>
+      ${can("bookings_issue") || canSupport() ? `<button type="button" class="btn btn--primary btn--sm" id="chNew">+ ${T("تسجيل تغيير", "Record a change")}</button>` : ""}</div>
+      <section class="of-card">${list.length ? `<div class="table-wrap"><table class="of-table"><thead><tr><th>${T("الحجز", "Booking")}</th><th>${T("التغيير", "Change")}</th><th>${T("المصدر", "Source")}</th><th>${T("الحالة", "Status")}</th><th>${T("التاريخ", "Date")}</th><th></th></tr></thead>
+      <tbody>${list.map((x) => { const b = DB.get("bookings", x.bookingId) || { customer: {} }; return `<tr><td><span class="mono" dir="ltr">${esc(x.bookingId)}</span><br><small>${esc(b.customer.name || "")} · ${fmtDate(b.depart)}</small></td><td>${esc(x.summary)}${x.customerAnswer ? `<br><small class="muted">${T("رد العميل", "Customer")}: ${esc(x.customerAnswer)}</small>` : ""}</td><td>${esc(x.source)}</td><td><span class="pill pill--${{ new: "new", notified: "quoted", accepted: "ticketed", rejected: "cancelled", closed: "cancelled" }[x.status]}">${CHG_ST()[x.status]}</span>${x.notifiedVia && x.notifiedVia.length ? `<br><small>${x.notifiedVia.join(", ")}</small>` : ""}</td><td>${fmtTime(x.createdAt)}</td>
+        <td><button type="button" class="btn btn--ghost btn--sm" data-chg="${x.id}">${T("فتح", "Open")}</button></td></tr>`; }).join("")}</tbody></table></div>` : `<p class="muted empty">${T("لا توجد تغييرات.", "No schedule changes.")}</p>`}</section>`;
+    if ($("#chNew")) $("#chNew").addEventListener("click", () => changeForm());
+    $$("[data-chg]", box).forEach((x) => x.addEventListener("click", () => { const c = DB.get("scheduleChanges", x.dataset.chg); changeForm(c.bookingId, c.id); }));
+  }
+  function changeForm(bookingId, chgId) {
+    const x = chgId ? DB.get("scheduleChanges", chgId) : { summary: "", status: "new", newSegments: null };
+    const b0 = bookingId ? DB.get("bookings", bookingId) : null;
+    const segs = (x.newSegments && x.newSegments.length ? x.newSegments : (b0 && b0.segments) || []);
+    const segRow = (s = {}) => `<div class="seg-row" data-cseg>${["flight", "from", "to", "date", "dep", "arr"].map((k) => `<input name="${k}" ${k === "date" ? 'type="date"' : k === "dep" || k === "arr" ? 'type="time"' : ""} dir="ltr" value="${esc(s[k] || "")}" placeholder="${{ flight: "RJ 265", from: "ORD", to: "AMM", date: "", dep: "", arr: "" }[k]}" aria-label="${k}">`).join("")}</div>`;
+    openModal(T("تغيير في جدول الطيران", "Airline schedule change"), `<form id="chF" class="dr-form" novalidate>
+      <div class="f3">${inp("bk", T("رقم الحجز", "Booking"), bookingId || "", "text", "ltr", chgId ? "readonly" : "required")}</div>
+      ${area("summary", T("ما الذي تغيّر؟ (مثال: الرحلة RJ265 أصبحت تقلع 14:30 بدل 11:00)", "What changed? (e.g. RJ265 now departs 14:30 instead of 11:00)"), x.summary, 'rows="2" required')}
+      <fieldset><legend>${T("الرحلات بعد التغيير", "Flights after the change")}</legend><div id="chSegs">${(segs.length ? segs : [{}]).map(segRow).join("")}</div><button type="button" class="btn btn--ghost btn--sm" id="chAdd">+ ${T("رحلة", "Flight")}</button></fieldset>
+      <div class="dr-actions"><button type="submit" class="btn btn--primary">${T("حفظ", "Save")}</button>
+        ${chgId ? `<button type="button" class="btn btn--accent" id="chNotify">${icon("i-mail")}${T("إبلاغ العميل", "Notify the customer")}</button>
+        <button type="button" class="btn btn--ghost" id="chApply">${T("تطبيق المواعيد الجديدة على الحجز", "Apply the new times to the booking")}</button>
+        ${["accepted", "rejected", "closed"].map((s) => `<button type="button" class="btn btn--ghost btn--sm" data-chst="${s}">${CHG_ST()[s]}</button>`).join("")}` : ""}</div></form>`, true);
+    const f = $("#chF");
+    $("#chAdd").addEventListener("click", () => $("#chSegs").insertAdjacentHTML("beforeend", segRow()));
+    const segsNow = () => $$("[data-cseg]", f).map((r) => Object.fromEntries($$("input", r).map((i) => [i.name, ["from", "to", "flight"].includes(i.name) ? i.value.trim().toUpperCase() : i.value]))).filter((s) => s.from && s.to);
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const bk = f.bk.value.trim().toUpperCase(), b = DB.get("bookings", bk);
+      if (!b) return toast(T("رقم الحجز غير موجود", "Booking not found"));
+      if (!f.summary.value.trim()) return toast(T("اكتب ما الذي تغيّر", "Describe the change"));
+      try {
+        const row = await DB.saveRow("schedule_changes", Object.assign(chgId ? { id: chgId } : { booking_id: bk, source: "manual", old_segments: b.segments || [], created_by: viewer().id }, { summary: f.summary.value.trim(), new_segments: segsNow() }));
+        log(T("سجّل تغييراً في جدول الطيران", "Recorded a schedule change"), bk);
+        changeForm(bk, row.id);
+      } catch (er) { errToast(er); }
+    });
+    if (!chgId) return;
+    const b = DB.get("bookings", bookingId);
+    $("#chNotify").addEventListener("click", () => {
+      const fl = segsNow().map((s) => `${s.flight} ${s.from}→${s.to} ${s.date} ${s.dep}${s.arr ? "–" + s.arr : ""}`).join("\n");
+      notifyForm(b, `Dear ${b.customer.name},\nThe airline has changed the schedule of your booking ${b.pnr ? "PNR " + b.pnr : b.id} (${b.route}).\n${x.summary}\n${fl ? "New flights:\n" + fl + "\n" : ""}Please reply to accept the new times, or contact us to discuss other options.\n\nعزيزنا ${b.customer.name}، قامت شركة الطيران بتغيير موعد رحلتك (${b.route}). ${x.summary}\nيرجى الرد بالموافقة على المواعيد الجديدة أو التواصل معنا لبحث البدائل.`, chgId);
+    });
+    $("#chApply").addEventListener("click", async () => {
+      const s = segsNow();
+      if (!s.length) return toast(T("أدخل الرحلات الجديدة أولاً", "Enter the new flights first"));
+      if (!confirm(T("استبدال رحلات الحجز بالمواعيد الجديدة؟", "Replace the booking's flights with the new times?"))) return;
+      try { await DB.update("bookings", b.id, { segments: s }); log(T("طبّق تغيير الجدول على الحجز", "Applied schedule change to booking"), b.id); toast(T("تم تحديث الحجز", "Booking updated")); } catch (er) { errToast(er); }
+    });
+    $$("[data-chst]", f).forEach((x2) => x2.addEventListener("click", async () => { try { await DB.saveRow("schedule_changes", { id: chgId, status: x2.dataset.chst }); changeForm(bookingId, chgId); } catch (er) { errToast(er); } }));
+  }
+
+  // Send a message to the booking's customer by email / WhatsApp / SMS (or by hand when a channel isn't connected)
+  function notifyForm(b, text, changeId, title) {
+    openModal(title || T("إبلاغ العميل", "Notify the customer"), `<form id="ntF" class="dr-form" novalidate>
+      <p class="muted">${esc(b.customer.name)} · <span dir="ltr">${esc(b.customer.phone || "")} ${esc(b.customer.email || "")}</span></p>
+      ${area("msg", T("الرسالة", "Message"), text, 'rows="9" dir="auto"')}
+      <div class="chk-row"><label class="chk"><input type="checkbox" name="email" ${b.customer.email ? "checked" : "disabled"}> ${T("البريد", "Email")}</label><label class="chk"><input type="checkbox" name="whatsapp" ${b.customer.phone ? "" : "disabled"}> WhatsApp (API)</label><label class="chk"><input type="checkbox" name="sms" ${b.customer.phone ? "" : "disabled"}> SMS</label></div>
+      <div class="dr-actions"><button type="submit" class="btn btn--primary">${T("إرسال", "Send")}</button>${b.customer.phone ? `<a class="btn btn--ghost" id="ntWa" target="_blank" rel="noopener" href="#">${T("فتح واتساب وإرسال يدوي", "Open WhatsApp and send by hand")}</a>` : ""}</div>
+      <p class="muted small" id="ntRes"></p></form>`, true);
+    const f = $("#ntF");
+    if ($("#ntWa")) $("#ntWa").addEventListener("click", (e) => { e.currentTarget.href = waLink(b.customer.phone, f.msg.value); if (changeId) DB.saveRow("schedule_changes", { id: changeId, status: "notified", notified_at: new Date().toISOString(), notified_via: ["whatsapp_manual"] }).catch(() => {}); });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const channels = ["email", "whatsapp", "sms"].filter((k) => f[k].checked);
+      if (!channels.length) return toast(T("اختر قناة واحدة على الأقل", "Choose at least one channel"));
+      const btn = f.querySelector("[type=submit]"); btn.disabled = true;
+      try {
+        const r = await DB.support("notify", { bookingId: b.id, message: f.msg.value.trim(), channels, changeId: changeId || undefined });
+        $("#ntRes").textContent = Object.entries(r.results || {}).map(([k, v]) => `${k}: ${v === "sent" ? T("أُرسل ✓", "sent ✓") : v}`).join(" · ");
+        log(T("أبلغ العميل", "Notified the customer"), b.id);
+      } catch (er) { errToast(er); }
+      btn.disabled = false;
+    });
+  }
+
+  /* ---------- Booking drawer: service requests, schedule changes, currency ---------- */
+  function bookingSvcHtml(b) {
+    const reqs = DB.all("serviceRequests").filter((r) => r.bookingId === b.id), chg = DB.all("scheduleChanges").filter((x) => x.bookingId === b.id);
+    const cs = DB.all("cases").filter((c) => c.bookingId === b.id);
+    return `<section class="dr-pays dr-svc"><header class="of-card__h"><h4>${T("خدمة ما بعد البيع", "After-sales service")}</h4>
+        <span>${canServ() ? `<button type="button" class="btn btn--ghost btn--sm" id="bkSr">+ ${T("طلب خدمة على التذكرة", "Ticket service request")}</button>` : ""}${can("bookings_issue") || canSupport() ? `<button type="button" class="btn btn--ghost btn--sm" id="bkChg">+ ${T("تغيير جدول", "Schedule change")}</button>` : ""}${canSupport() ? `<button type="button" class="btn btn--ghost btn--sm" id="bkCase">+ ${T("حالة خدمة عملاء", "Support case")}</button>` : ""}</span></header>
+      ${reqs.length || chg.length || cs.length ? `<ul class="svc-list">
+        ${reqs.map((r) => `<li><button type="button" class="link" data-bsr="${r.id}">${r.id}</button> ${SR_KIND()[r.kind]} · <span class="pill pill--${SR_PILL[r.status]}">${SR_ST()[r.status]}</span> · ${fmtDate(r.createdAt)}</li>`).join("")}
+        ${chg.map((x) => `<li><button type="button" class="link" data-bchg="${x.id}">${T("تغيير جدول", "Schedule change")}</button> ${esc(x.summary)} · ${CHG_ST()[x.status]}</li>`).join("")}
+        ${cs.map((c) => `<li><button type="button" class="link" data-bcs="${c.id}">${c.id}</button> ${CH()[c.channel]} · ${CASE_ST()[c.status]} · ${esc(c.subject)}</li>`).join("")}</ul>` : `<p class="muted small">${T("لا توجد طلبات أو تغييرات على هذا الحجز.", "No requests or changes on this booking.")}</p>`}</section>`;
+  }
+  function bindBookingSvc(b) {
+    const body = $("#drawerBody");
+    if ($("#bkSr")) $("#bkSr").addEventListener("click", () => srForm(b.id));
+    if ($("#bkChg")) $("#bkChg").addEventListener("click", () => changeForm(b.id));
+    if ($("#bkCase")) $("#bkCase").addEventListener("click", () => caseForm({ bookingId: b.id, name: b.customer.name, phone: b.customer.phone, email: b.customer.email }));
+    $$("[data-bsr]", body).forEach((x) => x.addEventListener("click", () => srForm(b.id, x.dataset.bsr)));
+    $$("[data-bchg]", body).forEach((x) => x.addEventListener("click", () => changeForm(b.id, x.dataset.bchg)));
+    $$("[data-bcs]", body).forEach((x) => x.addEventListener("click", () => { closeDrawer(); sc.id = x.dataset.bcs; sc.f = "all"; location.hash = "support"; route(); }));
+  }
+  const currencyFields = (b, ro) => `${`<label class="fl"><span>${T("عملة العميل", "Customer currency")}</span><select name="currency" ${ro ? "disabled" : ""}>${CURRENCIES.map((c) => `<option ${c === (b.currency || "USD") ? "selected" : ""}>${c}</option>`).join("")}</select></label>`}
+    ${inp("fxRate", T("سعر الصرف (وحدات لكل 1 دولار)", "Exchange rate (units per US$1)"), b.fxRate || 1, "number", "ltr", ro ? "readonly" : 'step="0.000001"')}
+    <label class="fl"><span>${T("السعر بعملة العميل", "Price in customer currency")}</span><output id="bkFx" dir="ltr">—</output></label>`;
+  function bindCurrency(f) {
+    if (!f.currency) return;
+    const upd = () => { const c = f.currency.value, r = +f.fxRate.value || 1; $("#bkFx").textContent = new Intl.NumberFormat("en-US", { style: "currency", currency: c }).format((+f.sell.value || 0) * (c === "USD" ? 1 : r)); f.fxRate.closest("label").hidden = c === "USD"; };
+    ["input", "change"].forEach((ev) => { f.currency.addEventListener(ev, upd); f.fxRate.addEventListener(ev, upd); f.sell.addEventListener(ev, upd); });
+    upd();
+  }
+
+  /* ---------- Shifts, availability and performance ---------- */
+  let shWeek = 0;
+  function viewShifts(el) {
+    const start = new Date(); start.setHours(12, 0, 0, 0); start.setDate(start.getDate() - start.getDay() + shWeek * 7);
+    const days = [...Array(7)].map((_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d.toISOString().slice(0, 10); });
+    const staff = DB.all("staff").filter((s) => s.status === "active");
+    const shifts = DB.all("shifts");
+    const SK = { shift: T("دوام", "Shift"), leave: T("إجازة", "Leave"), off: T("راحة", "Day off"), training: T("تدريب", "Training") };
+    const since = new Date(Date.now() - 30 * 864e5).toISOString();
+    const perf = staff.map((s) => {
+      const cs = DB.all("cases").filter((c) => c.assignedTo === s.id && c.createdAt >= since);
+      const resp = cs.filter((c) => c.firstResponseAt).map((c) => (new Date(c.firstResponseAt) - new Date(c.createdAt)) / 60000);
+      const replies = DB.all("caseMessages").filter((m) => m.author === s.id && m.dir === "out" && m.createdAt >= since).length;
+      const bks = DB.all("bookings").filter((b) => b.assignedTo === s.id && b.created >= since.slice(0, 10));
+      const tasks = DB.all("tasks").filter((t) => t.assignee === s.id);
+      return { s, cases: cs.length, resolved: cs.filter((c) => ["resolved", "closed"].includes(c.status)).length, late: cs.filter((c) => c.slaDue && (c.firstResponseAt ? c.firstResponseAt > c.slaDue : new Date(c.slaDue) < new Date())).length,
+        avg: resp.length ? Math.round(resp.reduce((a, x) => a + x, 0) / resp.length) : null, replies, bookings: bks.length, ticketed: bks.filter((b) => b.status === "ticketed").length,
+        tasksOpen: tasks.filter((t) => t.status === "open").length, tasksLate: tasks.filter(overdue).length };
+    });
+    el.innerHTML = `
+      <div class="of-toolbar"><button type="button" class="btn btn--ghost btn--sm" data-wk="-1">← ${T("الأسبوع السابق", "Previous week")}</button><b>${fmtDate(days[0])} – ${fmtDate(days[6])}</b><button type="button" class="btn btn--ghost btn--sm" data-wk="1">${T("الأسبوع التالي", "Next week")} →</button>
+        <span class="spacer"></span><label class="fl fl--inline"><span>${T("حالتي الآن", "My status now")}</span><select id="shAvail">${Object.entries(AVAIL()).map(([k, v]) => `<option value="${k}" ${(me.availability || "offline") === k ? "selected" : ""}>${v}</option>`).join("")}</select></label></div>
+      <section class="of-card"><header class="of-card__h"><h3>${T("جدول الدوام", "Shift schedule")}</h3>${isOwner() ? `<small class="muted">${T("اضغط على أي خانة لإضافة دوام أو إجازة", "Click a cell to add a shift or leave")}</small>` : ""}</header>
+        <div class="table-wrap"><table class="of-table sh-grid"><thead><tr><th>${T("الموظف", "Employee")}</th>${days.map((d) => `<th class="${d === today() ? "is-today" : ""}">${new Date(d + "T12:00:00").toLocaleDateString(I18N.locale, { weekday: "short", day: "numeric" })}</th>`).join("")}</tr></thead>
+        <tbody>${staff.map((s) => `<tr><th><span class="who">${avatar(s, "xs")}<b>${esc(s.name)}</b></span><small class="av-st av-st--${s.availability || "offline"}">${AVAIL()[s.availability || "offline"]}</small></th>${days.map((d) => {
+          const mine = shifts.filter((x) => x.staffId === s.id && x.day === d);
+          return `<td class="${isOwner() ? "sh-cell" : ""}" data-sday="${d}" data-sstaff="${s.id}">${mine.map((x) => `<button type="button" class="sh-chip sh-chip--${x.kind}" data-shift="${x.id}">${SK[x.kind]}${x.kind === "shift" && x.startTime ? `<br><small dir="ltr">${x.startTime.slice(0, 5)}–${(x.endTime || "").slice(0, 5)}</small>` : ""}</button>`).join("")}</td>`;
+        }).join("")}</tr>`).join("")}</tbody></table></div></section>
+      <section class="of-card"><header class="of-card__h"><h3>${T("أداء الفريق (آخر 30 يوماً)", "Team performance (last 30 days)")}</h3></header>
+        <div class="table-wrap"><table class="of-table"><thead><tr><th>${T("الموظف", "Employee")}</th><th>${T("حالات العملاء", "Support cases")}</th><th>${T("تم حلها", "Resolved")}</th><th>${T("متوسط أول رد", "Avg. first reply")}</th><th>${T("تجاوز وقت الرد", "SLA missed")}</th><th>${T("ردود", "Replies")}</th><th>${T("حجوزات", "Bookings")}</th><th>${T("تذاكر صادرة", "Ticketed")}</th><th>${T("مهام مفتوحة / متأخرة", "Open / late tasks")}</th></tr></thead>
+        <tbody>${perf.map((p) => `<tr><td><span class="who">${avatar(p.s, "xs")}<b>${esc(p.s.name)}</b></span></td><td class="num">${p.cases}</td><td class="num">${p.resolved}</td><td>${p.avg == null ? "—" : p.avg < 60 ? p.avg + T(" د", " min") : (p.avg / 60).toFixed(1) + T(" س", " h")}</td><td class="num ${p.late ? "neg" : ""}">${p.late}</td><td class="num">${p.replies}</td><td class="num">${p.bookings}</td><td class="num">${p.ticketed}</td><td class="num">${p.tasksOpen} / <span class="${p.tasksLate ? "neg" : ""}">${p.tasksLate}</span></td></tr>`).join("")}</tbody></table></div></section>`;
+    $$("[data-wk]", el).forEach((b) => b.addEventListener("click", () => { shWeek += +b.dataset.wk; route(); }));
+    $("#shAvail").addEventListener("change", async (e) => { try { await DB.rpc("set_availability", { p: e.target.value }); await DB.reload(); } catch (er) { errToast(er); } });
+    if (!isOwner()) return;
+    const form = (staffId, day, x) => {
+      openModal(`${staffName(staffId)} · ${fmtDate(day)}`, `<form id="shF" class="dr-form" novalidate><div class="f3">${sel("kind", T("النوع", "Type"), SK, x ? x.kind : "shift")}${inp("start", T("من", "From"), x ? (x.startTime || "").slice(0, 5) : "09:00", "time", "ltr")}${inp("end", T("إلى", "To"), x ? (x.endTime || "").slice(0, 5) : "17:00", "time", "ltr")}${inp("note", T("ملاحظة", "Note"), x ? x.note : "")}</div>
+        ${x ? "" : `<label class="chk"><input type="checkbox" name="week"> ${T("كرر لكل أيام هذا الأسبوع ما عدا الأحد", "Repeat for every day this week except Sunday")}</label>`}
+        <div class="dr-actions"><button type="submit" class="btn btn--primary">${T("حفظ", "Save")}</button>${x ? `<button type="button" class="btn btn--ghost danger" id="shDel">${T("حذف", "Delete")}</button>` : ""}</div></form>`);
+      $("#shF").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const d = Object.fromEntries(new FormData(e.target));
+        const row = (dd) => ({ staff_id: staffId, day: dd, kind: d.kind, start_time: d.kind === "shift" ? d.start || null : null, end_time: d.kind === "shift" ? d.end || null : null, note: d.note || "", created_by: viewer().id });
+        try {
+          if (x) await DB.saveRow("staff_shifts", Object.assign({ id: x.id }, row(day)));
+          else for (const dd of d.week ? days.filter((z) => new Date(z + "T12:00:00").getDay() !== 0) : [day]) await DB.saveRow("staff_shifts", row(dd));
+          closeModal();
+        } catch (er) { errToast(er); }
+      });
+      if ($("#shDel")) $("#shDel").addEventListener("click", async () => { try { await DB.deleteRow("staff_shifts", x.id); closeModal(); } catch (er) { errToast(er); } });
+    };
+    $$("[data-shift]", el).forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const x = DB.get("shifts", b.dataset.shift); form(x.staffId, x.day, x); }));
+    $$(".sh-cell", el).forEach((td) => td.addEventListener("click", () => form(td.dataset.sstaff, td.dataset.sday)));
+  }
+
+  /* ---------- Dashboard: service queue, deadlines, approvals ---------- */
+  function svcDashboard(el) {
+    const grid = $(".kpi-grid", el);
+    if (!grid) return;
+    const oc = openCases(), late = oc.filter(slaLate), esc2 = oc.filter((c) => c.escalated);
+    const soon = visibleBookings().filter((b) => b.holdExpires && b.status !== "ticketed" && !["cancelled", "refunded"].includes(b.status) && new Date(b.holdExpires) - Date.now() < 48 * 3600e3).sort((a, b) => a.holdExpires.localeCompare(b.holdExpires));
+    const waitApprove = DB.all("serviceRequests").filter((r) => ["requested", "quoted"].includes(r.status));
+    const chg = DB.all("scheduleChanges").filter((x) => x.status === "new");
+    const cards = [
+      canSupport() || oc.length ? kpi(T("خدمة العملاء: حالات مفتوحة", "Support: open cases"), count(oc.length), `${late.length} ${T("تجاوزت وقت الرد", "past SLA")} · ${esc2.length} ${T("تحتاج موظفاً", "need a person")}`, late.length ? "bad" : oc.length ? "warn" : "good", "i-chat") : "",
+      kpi(T("مهلة الإصدار خلال 48 ساعة", "Ticketing deadline in 48 h"), count(soon.length), soon[0] ? `${soon[0].id} · ${fmtTime(soon[0].holdExpires)}` : T("لا توجد مهل قريبة", "No deadlines soon"), soon.length ? "bad" : "good", "i-clock"),
+      canServ() || approver() ? kpi(approver() ? T("طلبات بانتظار اعتمادك", "Requests waiting for your approval") : T("طلبات خدمة التذاكر", "Ticket service requests"), count(waitApprove.length), T("إلغاء، استرداد، تغيير", "Cancel, refund, change"), waitApprove.length ? "warn" : "good", "i-shield") : "",
+      kpi(T("تغييرات جداول الطيران", "Airline schedule changes"), count(chg.length), T("لم يُبلَّغ العميل بعد", "Customer not told yet"), chg.length ? "bad" : "good", "i-plane"),
+    ].join("");
+    grid.insertAdjacentHTML("afterend", `<div class="kpi-grid kpi-grid--4 svc-kpis">${cards}</div>${soon.length ? `<section class="of-card"><header class="of-card__h"><h3>${T("حجوزات تنتهي مهلة إصدارها قريباً", "Bookings whose ticketing deadline is near")}</h3></header>${bookingTable(soon.slice(0, 6), true)}</section>` : ""}`);
+    $$(".svc-kpis .kpi-card", el).forEach((k, i) => { const go = ["support", "bookings", "servicing", "servicing"][i]; k.classList.add("row-link"); k.addEventListener("click", () => { if (go === "servicing" && i === 3) sv.tab = "changes"; location.hash = go; }); });
+    bindRows(el);
+  }
+
+  /* ---------- CRM profile (family, loyalty, preferences) ---------- */
+  function profileOf(c) {
+    const em = String(c.email || "").toLowerCase(), ph = digitsOf(c.phone);
+    return DB.all("customerProfiles").find((p) => (em && String(p.email).toLowerCase() === em) || (ph && digitsOf(p.phone) === ph)) || null;
+  }
+  function crmHtml(c) {
+    const p = profileOf(c);
+    if (!p) return `<p class="muted small">${T("لا يوجد ملف تفضيلات بعد.", "No preference profile yet.")}</p>`;
+    const pr = p.preferences || {};
+    return `<div class="crm-box"><div><small>${T("تاريخ الميلاد / الجنسية", "Birth date / nationality")}</small><b>${fmtDate(p.birthdate)} · ${esc(p.nationality || "—")}</b></div>
+      <div><small>${T("الجواز", "Passport")}</small><b dir="ltr">${esc(p.passportNo || "—")} · ${fmtDate(p.passportExpiry)}</b></div>
+      <div><small>${T("التفضيلات", "Preferences")}</small><b>${esc([pr.seat, pr.meal, pr.airlines, pr.notes].filter(Boolean).join(" · ") || "—")}</b></div>
+      <div><small>${T("برامج الولاء", "Loyalty")}</small><b dir="ltr">${(p.loyalty || []).map((l) => esc(`${l.airline} ${l.number}${l.tier ? " (" + l.tier + ")" : ""}`)).join("، ") || "—"}</b></div>
+      <div class="crm-wide"><small>${T("أفراد العائلة", "Family members")}</small><b>${(p.family || []).map((f) => esc(`${f.name}${f.relation ? " · " + f.relation : ""}${f.birthdate ? " · " + f.birthdate : ""}`)).join("<br>") || "—"}</b></div>
+      ${p.notes ? `<div class="crm-wide no-print"><small>${T("ملاحظات داخلية", "Internal notes")}</small><b>${esc(p.notes)}</b></div>` : ""}</div>`;
+  }
+  function crmForm(c, done) {
+    const p = profileOf(c) || { email: c.email || "", phone: c.phone || "", name: c.name || "", preferences: {}, loyalty: [], family: [], tags: [], notes: "" };
+    const pr = p.preferences || {};
+    const famRow = (f = {}) => `<div class="seg-row" data-fam>${[["name", T("الاسم", "Name")], ["relation", T("الصلة", "Relation")], ["birthdate", ""], ["passport_no", T("رقم الجواز", "Passport no.")], ["passport_expiry", ""]].map(([k, ph]) => `<input name="${k}" ${/date|expiry/.test(k) ? 'type="date"' : ""} value="${esc(f[k] || "")}" placeholder="${ph}" aria-label="${ph || k}">`).join("")}</div>`;
+    const loyRow = (l = {}) => `<div class="seg-row" data-loy>${[["airline", T("شركة الطيران", "Airline")], ["number", T("الرقم", "Number")], ["tier", T("الفئة", "Tier")]].map(([k, ph]) => `<input name="${k}" dir="ltr" value="${esc(l[k] || "")}" placeholder="${ph}" aria-label="${ph}">`).join("")}</div>`;
+    openModal(T("ملف العميل: التفضيلات والعائلة", "Customer profile: preferences and family"), `<form id="crmF" class="dr-form" novalidate>
+      <div class="f3">${inp("name", T("الاسم", "Name"), p.name)}${inp("phone", T("الهاتف", "Phone"), p.phone, "tel", "ltr")}${inp("email", T("البريد", "Email"), p.email, "email", "ltr")}
+        ${inp("birthdate", T("تاريخ الميلاد", "Birth date"), p.birthdate || "", "date")}${inp("nationality", T("الجنسية", "Nationality"), p.nationality)}${inp("passport_no", T("رقم الجواز", "Passport no."), p.passportNo, "text", "ltr")}${inp("passport_expiry", T("انتهاء الجواز", "Passport expiry"), p.passportExpiry || "", "date")}
+        ${inp("seat", T("المقعد المفضل", "Seat preference"), pr.seat)}${inp("meal", T("الوجبة", "Meal"), pr.meal)}${inp("airlines", T("شركات طيران مفضلة", "Preferred airlines"), pr.airlines)}</div>
+      ${area("prefNotes", T("تفضيلات أخرى (كرسي متحرك، مساعدة، ...)", "Other preferences (wheelchair, assistance, ...)"), pr.notes)}
+      <fieldset><legend>${T("برامج الولاء", "Loyalty programs")}</legend><div id="crmLoy">${(p.loyalty.length ? p.loyalty : [{}]).map(loyRow).join("")}</div><button type="button" class="btn btn--ghost btn--sm" id="crmLoyAdd">+</button></fieldset>
+      <fieldset><legend>${T("أفراد العائلة (الاسم، الصلة، الميلاد، الجواز، الانتهاء)", "Family members (name, relation, birth date, passport, expiry)")}</legend><div id="crmFam">${(p.family.length ? p.family : [{}]).map(famRow).join("")}</div><button type="button" class="btn btn--ghost btn--sm" id="crmFamAdd">+</button></fieldset>
+      ${inp("tags", T("وسوم (افصل بفاصلة، مثل VIP، عمرة)", "Tags (comma-separated, e.g. VIP, Umrah)"), (p.tags || []).join(", "))}
+      ${area("notes", T("ملاحظات داخلية (لا يراها العميل)", "Internal notes (the customer never sees them)"), p.notes)}
+      <div class="dr-actions"><button type="submit" class="btn btn--primary">${T("حفظ", "Save")}</button></div></form>`, true);
+    $("#crmLoyAdd").addEventListener("click", () => $("#crmLoy").insertAdjacentHTML("beforeend", loyRow()));
+    $("#crmFamAdd").addEventListener("click", () => $("#crmFam").insertAdjacentHTML("beforeend", famRow()));
+    $("#crmF").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const f = e.target, d = Object.fromEntries(new FormData(f));
+      const rows = (sel2) => $$(sel2, f).map((r) => Object.fromEntries($$("input", r).map((i) => [i.name, i.value.trim()]))).filter((x) => Object.values(x).some(Boolean));
+      const row = { name: d.name.trim(), phone: d.phone.trim(), email: d.email.trim().toLowerCase(), birthdate: d.birthdate || null, nationality: d.nationality.trim(), passport_no: d.passport_no.trim(), passport_expiry: d.passport_expiry || null,
+        preferences: { seat: d.seat.trim(), meal: d.meal.trim(), airlines: d.airlines.trim(), notes: d.prefNotes.trim() }, loyalty: rows("[data-loy]"), family: rows("[data-fam]"),
+        tags: d.tags.split(",").map((s) => s.trim()).filter(Boolean), notes: d.notes.trim(), updated_at: new Date().toISOString() };
+      if (!row.email && !row.phone) return toast(T("أدخل البريد أو الهاتف", "Enter the email or phone"));
+      try { await DB.saveRow("customer_profiles", p.id ? Object.assign({ id: p.id }, row) : row); log(T("حدّث ملف عميل", "Updated customer profile"), row.name); toast(T("تم الحفظ", "Saved")); if (done) done(); else closeModal(); } catch (er) { errToast(er); }
+    });
+  }
+
+  /* ---------- QuickBooks export (journal entries) ---------- */
+  function quickbooksExport(kind, entries) {
+    const acc = ACC();
+    const name = (code) => `${code} ${(acc[code] || {}).name || ""}`.trim();
+    const n2 = (v) => (Math.round((+v || 0) * 100) / 100).toFixed(2);
+    if (kind === "qbo") {
+      // QuickBooks Online: Settings → Import data → Journal entries (CSV)
+      const rows = [];
+      entries.forEach((e, i) => e.lines.forEach((l) => rows.push([`GT${String(i + 1).padStart(5, "0")}`, e.date, name(l.account), l.debit ? n2(l.debit) : "", l.credit ? n2(l.credit) : "", (e.memo || "").replace(/[\r\n]+/g, " "), l.party || "", e.ref || ""])));
+      downloadCsv(`quickbooks-online-journal-${today()}`, ["Journal No", "Journal Date", "Account Name", "Debits", "Credits", "Description", "Name", "Memo"], rows);
+      return;
+    }
+    // QuickBooks Desktop: File → Utilities → Import → IIF files
+    const lines = ["!TRNS\tTRNSID\tTRNSTYPE\tDATE\tACCNT\tNAME\tAMOUNT\tDOCNUM\tMEMO", "!SPL\tSPLID\tTRNSTYPE\tDATE\tACCNT\tNAME\tAMOUNT\tDOCNUM\tMEMO", "!ENDTRNS"];
+    const d = (iso) => { const [y, m, dd] = iso.split("-"); return `${m}/${dd}/${y}`; };
+    const clean = (s) => String(s || "").replace(/[\t\r\n"]+/g, " ").slice(0, 120);
+    entries.forEach((e) => e.lines.forEach((l, j) => lines.push([j === 0 ? "TRNS" : "SPL", "", "GENERAL JOURNAL", d(e.date), clean(name(l.account)), clean(l.party), n2((+l.debit || 0) - (+l.credit || 0)), clean(e.ref), clean(e.memo)].join("\t"))) || lines.push("ENDTRNS"));
+    downloadBlob(lines.join("\r\n") + "\r\n", "text/plain", `quickbooks-desktop-journal-${today()}.iif`);
+  }
+
+  /* ---------- Integrations: customer service channels ---------- */
+  async function channelsCard(el) {
+    const s = await channelStatus();
+    const row = (on, title, secrets, extra = "") => `<li class="${on ? "is-on" : ""}"><b>${on ? "✓" : "○"} ${title}</b>${on ? `<span class="pill pill--ticketed">${T("مربوط", "Connected")}</span>` : `<small dir="ltr">${secrets.map((x) => `<code>${x}</code>`).join(" ")}</small>`}${extra}</li>`;
+    el.insertAdjacentHTML("afterbegin", `<section class="of-card prov-pay"><header class="of-card__h"><h3>${T("قنوات خدمة العملاء", "Customer service channels")}</h3></header>
+      <p class="muted">${T("كل قناة تبقى مطفأة حتى تضيف مفاتيحها في Supabase ← Edge Functions ← Secrets. الرسائل الواردة تصل إلى «خدمة العملاء» تلقائياً.", "Each channel stays off until its keys are added in Supabase → Edge Functions → Secrets. Incoming messages arrive in Customer service automatically.")}</p>
+      <ul class="ch-list">
+        ${row(s.ai, T("المساعد الذكي (Claude) للرد على مدار الساعة", "AI assistant (Claude), 24/7 replies"), ["ANTHROPIC_API_KEY"], s.ai ? ` <small>${T("يرد على واتساب أيضاً عند إضافة", "Also answers WhatsApp when you add")} <code>SUPPORT_AI_WHATSAPP=on</code></small>` : "")}
+        ${row(s.whatsapp, "WhatsApp Business (Cloud API)", ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_APP_SECRET", "WHATSAPP_VERIFY_TOKEN"], `<small dir="ltr">Webhook: <code>${esc((s.webhook || "") + "?hook=whatsapp")}</code></small>`)}
+        ${row(s.sms, "SMS (Twilio)", ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"], `<small dir="ltr">Webhook: <code>${esc((s.webhook || "") + "?hook=sms")}</code></small>`)}
+        ${row(s.voice, T("الكول سنتر (مكالمات Twilio تُسجَّل وتُحوَّل)", "Call center (Twilio calls logged and forwarded)"), ["TWILIO_AUTH_TOKEN", "TWILIO_FORWARD_TO"], `<small dir="ltr">Voice webhook: <code>${esc((s.webhook || "") + "?hook=voice")}</code></small>`)}
+        ${row(s.email, T("البريد الإلكتروني", "Email"), ["SMTP_HOST", "SMTP_USER", "SMTP_PASS"])}
+      </ul></section>`);
   }
 
   /* ---------- Generic modal ---------- */
