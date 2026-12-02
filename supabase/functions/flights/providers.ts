@@ -178,4 +178,63 @@ const travelport: Adapter = {
   // book / ticket / cancel: finished during Travelport certification (AirCreateReservationReq, AirTicketingReq, UniversalRecordCancelReq)
 };
 
-export const ADAPTERS: Record<string, Adapter> = { travelport, amadeus, duffel };
+
+/* ================= Sabre (Bargain Finder Max, REST) =================
+   Secrets: SABRE_CLIENT_ID (the "V1:user:group:AA" id from Sabre Dev Studio), SABRE_CLIENT_SECRET,
+            SABRE_PCC (your pseudo city code), SABRE_ENDPOINT (test: https://api.cert.platform.sabre.com,
+            live: https://api.platform.sabre.com)
+   Search is implemented. Reservation (Create Passenger Name Record) and ticketing (Enhanced Air Ticket)
+   are completed during Sabre certification, because their content depends on your PCC setup. */
+let sabreToken = { v: "", exp: 0 };
+async function sabreAuth() {
+  if (sabreToken.v && Date.now() < sabreToken.exp) return sabreToken.v;
+  const cred = btoa(btoa(env("SABRE_CLIENT_ID")) + ":" + btoa(env("SABRE_CLIENT_SECRET")));
+  const r = await fetchJson(`${env("SABRE_ENDPOINT")}/v2/auth/token`, { method: "POST", headers: { Authorization: `Basic ${cred}`, "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=client_credentials" });
+  sabreToken = { v: r.access_token, exp: Date.now() + ((+r.expires_in || 600) - 60) * 1000 };
+  return sabreToken.v;
+}
+const sabre: Adapter = {
+  secrets: ["SABRE_CLIENT_ID", "SABRE_CLIENT_SECRET", "SABRE_PCC", "SABRE_ENDPOINT"],
+  configured: () => !!(env("SABRE_CLIENT_ID") && env("SABRE_CLIENT_SECRET") && env("SABRE_PCC") && env("SABRE_ENDPOINT")),
+  async search(q) {
+    const tok = await sabreAuth();
+    const cabin = { economy: "Y", premium: "S", business: "C", first: "F" }[q.cabin] || "Y";
+    const odi = [{ RPH: "1", DepartureDateTime: `${q.depart}T00:00:00`, OriginLocation: { LocationCode: q.from }, DestinationLocation: { LocationCode: q.to } },
+      ...(q.ret ? [{ RPH: "2", DepartureDateTime: `${q.ret}T00:00:00`, OriginLocation: { LocationCode: q.to }, DestinationLocation: { LocationCode: q.from } }] : [])];
+    const ptq = [{ Code: "ADT", Quantity: q.pax.adults }, ...(q.pax.children ? [{ Code: "CNN", Quantity: q.pax.children }] : []), ...(q.pax.infants ? [{ Code: "INF", Quantity: q.pax.infants }] : [])];
+    const body = { OTA_AirLowFareSearchRQ: { Version: "4", POS: { Source: [{ PseudoCityCode: env("SABRE_PCC"), RequestorID: { Type: "1", ID: "1", CompanyName: { Code: "TN" } } }] },
+      OriginDestinationInformation: odi, TravelPreferences: { CabinPref: [{ Cabin: cabin, PreferLevel: "Preferred" }] },
+      TravelerInfoSummary: { SeatsRequested: [q.pax.adults + q.pax.children], AirTravelerAvail: [{ PassengerTypeQuantity: ptq }], PriceRequestInformation: { CurrencyCode: "USD" } },
+      TPA_Extensions: { IntelliSellTransaction: { RequestType: { Name: "50ITINS" } } } } };
+    const r = await fetchJson(`${env("SABRE_ENDPOINT")}/v4/offers/shop`, { method: "POST", headers: { Authorization: `Bearer ${tok}`, "Content-Type": "application/json" }, body: JSON.stringify(body) }, 30000);
+    const g = r.groupedItineraryResponse || {};
+    const scheds = new Map((g.scheduleDescs || []).map((x: any) => [x.id, x]));
+    const legs = new Map((g.legDescs || []).map((x: any) => [x.id, x]));
+    const addDays = (d: string, n: number) => { const t = new Date(d + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + (n || 0)); return t.toISOString().slice(0, 10); };
+    const out: Offer[] = [];
+    for (const grp of g.itineraryGroups || []) {
+      const dates = (grp.groupDescription?.legDescriptions || []).map((l: any) => l.departureDate);
+      for (const it of grp.itineraries || []) {
+        const fare = it.pricingInformation?.[0]?.fare;
+        if (!fare?.totalFare) continue;
+        const slices = (it.legs || []).map((lr: any, li: number) => {
+          const leg: any = legs.get(lr.ref) || { schedules: [] };
+          const segments: Seg[] = leg.schedules.map((sr: any) => {
+            const s: any = scheds.get(sr.ref) || {};
+            const d0 = addDays(dates[li] || q.depart, sr.departureDateAdjustment || 0), d1 = addDays(d0, s.arrival?.dateAdjustment || 0);
+            const t = (x: string) => String(x || "").slice(0, 8);
+            return { flight: `${s.carrier?.marketing || ""} ${s.carrier?.marketingFlightNumber || ""}`.trim(), carrier: s.carrier?.marketing || "", from: s.departure?.airport || "", to: s.arrival?.airport || "",
+              depAt: `${d0}T${t(s.departure?.time)}`, arrAt: `${d1}T${t(s.arrival?.time)}`, duration: +s.elapsedTime || 0 };
+          });
+          return { segments, duration: +leg.elapsedTime || 0 };
+        });
+        const code = fare.validatingCarrierCode || slices[0]?.segments[0]?.carrier || "";
+        out.push({ providerOfferId: `sabre-${it.id}`, carrier: code, carrierName: code, total: +fare.totalFare.totalPrice, currency: fare.totalFare.currency || "USD", holdable: true, slices, payload: { id: it.id } });
+      }
+    }
+    return out;
+  },
+  // book / ticket / cancel: finished during Sabre certification (CreatePassengerNameRecordRQ, AirTicketRQ, cancel booking)
+};
+
+export const ADAPTERS: Record<string, Adapter> = { travelport, amadeus, duffel, sabre };

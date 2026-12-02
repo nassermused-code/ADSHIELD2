@@ -1891,7 +1891,7 @@
   /* =========================================================
      Booking providers (owner): Travelport, Amadeus, Duffel... all at once
      ========================================================= */
-  const PROVIDER_NAMES = { travelport: "Travelport (Universal API)", amadeus: "Amadeus", duffel: "Duffel" };
+  const PROVIDER_NAMES = { travelport: "Travelport (Universal API)", amadeus: "Amadeus", duffel: "Duffel", sabre: "Sabre" };
   async function viewProviders(el) {
     el.innerHTML = `<p class="muted">${T("جارٍ التحميل…", "Loading…")}</p>`;
     let list = [];

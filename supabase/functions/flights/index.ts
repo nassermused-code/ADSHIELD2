@@ -64,9 +64,47 @@ async function onPaid(admin: any, session: any) {
   } catch (e) { await teamTask(admin, b, `دفع العميل أونلاين لكن الإصدار التلقائي تعذّر · ${b.id} PNR ${b.pnr}`, String(e)); }
 }
 
+
+// Duffel webhook: an airline changed the schedule of an order ("order.airline_initiated_change_detected").
+// Signed with the webhook secret: X-Duffel-Signature: t=<timestamp>,v1=<hex HMAC-SHA256 of "<t>.<body>">
+async function verifyDuffel(raw: string, sig: string | null) {
+  const secret = Deno.env.get("DUFFEL_WEBHOOK_SECRET");
+  if (!secret || !sig) return false;
+  const parts = Object.fromEntries(sig.split(",").map((x) => x.split("=").map((y) => y.trim())));
+  if (!parts.t || !parts.v1) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${parts.t}.${raw}`)));
+  const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex.length !== parts.v1.length) return false;
+  let d = 0; for (let i = 0; i < hex.length; i++) d |= hex.charCodeAt(i) ^ parts.v1.charCodeAt(i);
+  return d === 0;
+}
+async function onAirlineChange(admin: any, ev: any) {
+  const obj = ev.data?.object || {};
+  const orderId = obj.order_id || obj.id || "";
+  const { data: b } = await admin.from("bookings").select("*").eq("provider", "duffel").eq("provider_ref", orderId).maybeSingle();
+  if (!b) return;
+  // The new schedule: the slices the airline added
+  const added = (obj.added || []).flatMap((sl: any) => (sl.segments || []).map((g: any) => ({
+    flight: `${g.marketing_carrier?.iata_code || ""} ${g.marketing_carrier_flight_number || ""}`.trim(), from: g.origin?.iata_code || "", to: g.destination?.iata_code || "",
+    date: String(g.departing_at || "").slice(0, 10), dep: String(g.departing_at || "").slice(11, 16), arr: String(g.arriving_at || "").slice(11, 16), arrDate: String(g.arriving_at || "").slice(0, 10) })));
+  const summary = added.length ? "The airline changed the schedule: " + added.map((s: any) => `${s.flight} ${s.from}→${s.to} ${s.date} ${s.dep}`).join(", ") : "The airline changed the schedule of this booking.";
+  const { data: dup } = await admin.from("schedule_changes").select("id").eq("booking_id", b.id).eq("summary", summary).limit(1);
+  if (dup && dup.length) return;
+  await admin.from("schedule_changes").insert({ booking_id: b.id, source: "duffel", summary, old_segments: b.segments || [], new_segments: added });
+  await teamTask(admin, b, `تغيير في جدول الطيران · ${b.id} PNR ${b.pnr} — أبلغ العميل`, summary);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  if (req.headers.get("x-duffel-signature")) {
+    const raw = await req.text();
+    if (!(await verifyDuffel(raw, req.headers.get("x-duffel-signature")))) return json({ error: "bad signature" }, 400);
+    const ev = JSON.parse(raw);
+    if (String(ev.type || "").startsWith("order.airline_initiated_change")) await onAirlineChange(admin, ev);
+    return json({ received: true });
+  }
   if (req.headers.get("stripe-signature")) {
     const raw = await req.text();
     if (!(await verifyStripe(raw, req.headers.get("stripe-signature")))) return json({ error: "bad signature" }, 400);

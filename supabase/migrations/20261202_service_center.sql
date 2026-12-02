@@ -430,3 +430,8 @@ alter publication supabase_realtime add table public.support_cases, public.case_
 -- Website chat: hashed visitor address for rate limiting
 alter table public.support_cases add column if not exists created_by_ip text not null default '';
 create index if not exists support_cases_ip on public.support_cases (created_by_ip, created_at) where created_by_ip <> '';
+
+-- Sabre as a search provider (booking finished during certification)
+insert into public.booking_providers (code, name, enabled, mode, priority, markup_pct, can_book, can_ticket, notes, auto_ticket)
+values ('sabre', 'Sabre (Bargain Finder Max)', false, 'test', 4, 8, false, false, 'Search through your Sabre PCC. Reservation and ticketing are completed during Sabre certification.', false)
+on conflict (code) do nothing;
